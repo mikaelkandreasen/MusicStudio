@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.1.2 – 16. december 2026
+- Rettet: `pyworld` kræver `pkg_resources`, som mangler i nyere setuptools. `setuptools<81` er nu fastsat, så både tests på GitHub og Docker-imaget kan starte.
+
 ## 0.1.1 – 16. december 2026
 - GitHub Actions: tests ved hver push, Docker-pakker (app, caddy, backup) til GitHub Packages og automatisk udgivelse med zip, når `VERSION` er hævet.
 

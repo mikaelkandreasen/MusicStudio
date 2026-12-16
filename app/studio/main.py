@@ -1,0 +1,718 @@
+"""Familiens musikstudie – API og webserver."""
+from __future__ import annotations
+
+import mimetypes
+import shutil
+import subprocess
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+from typing import Optional
+
+import soundfile as sf
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import audio, auth, config, keydetect, presets, render, songs
+from .jobs import Jobs
+from .store import PROFILE_COLORS, Store, new_id, now, safe_filename
+
+START = time.time()
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=60)
+    password: str = Field(max_length=200)
+
+
+class PasswordIn(BaseModel):
+    old: str
+    new: str
+
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=24)
+    color: Optional[str] = None
+
+
+class SongPatch(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=120)
+    artist: Optional[str] = Field(default=None, max_length=120)
+    tonic: Optional[int] = Field(default=None, ge=0, le=11)
+    mode: Optional[str] = None
+
+
+class ProjectIn(BaseModel):
+    song_id: str
+
+
+class ProjectPatch(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=120)
+    backing_gain: Optional[float] = Field(default=None, ge=0.0, le=1.5)
+    vocal_gain: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+
+
+class RenderIn(BaseModel):
+    preset: str = presets.DEFAULT_PRESET
+    strength: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    tau_ms: Optional[float] = Field(default=None, ge=0.0, le=400.0)
+    reverb_wet: Optional[float] = Field(default=None, ge=0.0, le=0.8)
+    backing_gain: Optional[float] = Field(default=None, ge=0.0, le=1.5)
+    vocal_gain: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+
+
+class TakePatch(BaseModel):
+    kept: Optional[bool] = None
+    label: Optional[str] = Field(default=None, max_length=40)
+
+
+def create_app(cfg: config.Config | None = None) -> FastAPI:
+    cfg = cfg or config.load()
+    store = Store(cfg)
+    sessions = auth.Sessions(auth.load_secret(cfg.state), cfg.session_hours)
+    limiter = auth.RateLimit(5, 300)
+    jobs = Jobs(workers=2)
+
+    # ---- admin-konto ved første start ----
+    if store.db.get("admin") is None or cfg.reset_admin_password:
+        problem = auth.password_problem(cfg.admin_password)
+        if problem:
+            raise RuntimeError(f"ADMIN_PASSWORD mangler eller er for svag: {problem}. Sæt den i miljøvariablerne.")
+        store.db["admin"] = {"user": cfg.admin_user, **auth.hash_password(cfg.admin_password)}
+        store.save_db()
+        store.audit("system", "admin-konto oprettet" if not cfg.reset_admin_password else "admin-adgangskode nulstillet")
+
+    # Fjern tomme udkast (ingen optagelser) ældre end ét døgn
+    for pid, pr in list(store.projects.items()):
+        if not pr.get("takes") and now() - pr.get("created", now()) > 86400:
+            store.delete_project(pid)
+    try:
+        songs.make_demo(store)
+    except Exception as e:  # demo er kun en bekvemmelighed
+        print("Demo-sang kunne ikke laves:", e)
+
+    app = FastAPI(title="Familiens musikstudie", version=config.VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+
+    # ------------------------------------------------------------------ sikkerhed
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/api") and request.method not in ("GET", "HEAD", "OPTIONS"):
+            if request.headers.get("x-studio") != "1":
+                return JSONResponse({"detail": "Afvist (mangler header)"}, status_code=403)
+            origin = request.headers.get("origin")
+            if origin and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+                return JSONResponse({"detail": "Afvist (forkert oprindelse)"}, status_code=403)
+        resp = await call_next(request)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        resp.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=()"
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; font-src 'self'; frame-ancestors 'none'"
+        )
+        if path.startswith("/api"):
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def ip_of(request: Request) -> str:
+        return request.client.host if request.client else ""
+
+    def admin_user(request: Request) -> Optional[str]:
+        return sessions.read(request.cookies.get(auth.COOKIE))
+
+    def need_admin(request: Request) -> str:
+        u = admin_user(request)
+        if not u:
+            raise HTTPException(401, "Log ind som voksen for at gøre det her")
+        return u
+
+    def me_profile(request: Request) -> Optional[dict]:
+        return store.get_profile(request.headers.get("x-profile"))
+
+    def actor(request: Request) -> str:
+        if admin_user(request):
+            return "admin"
+        p = me_profile(request)
+        return p["id"] if p else "ukendt"
+
+    def project_or_404(pid: str) -> dict:
+        pr = store.projects.get(pid)
+        if not pr:
+            raise HTTPException(404, "Sangen findes ikke")
+        return pr
+
+    def need_owner(request: Request, pr: dict) -> None:
+        if admin_user(request):
+            return
+        p = me_profile(request)
+        if not p or p["id"] != pr["owner"]:
+            raise HTTPException(403, "Kun den, der har lavet sangen, kan ændre den")
+
+    # ------------------------------------------------------------------ visning
+    def song_view(s: dict, admin: bool = False) -> dict:
+        key = s.get("key") or {}
+        v = {
+            "id": s["id"], "title": s["title"], "artist": s.get("artist", ""), "has_video": s.get("has_video", False),
+            "duration": s.get("duration", 0), "added": s.get("added", 0), "demo": bool(s.get("demo")),
+            "key": {**key, "label": keydetect.key_label(key.get("tonic"), key.get("mode"))},
+        }
+        if admin:
+            v["file"] = s.get("file")
+            v["size"] = s.get("size", 0)
+            v["uses"] = sum(1 for p in store.projects.values() if p["song_id"] == s["id"])
+        return v
+
+    def status_of(pr: dict) -> str:
+        if pr.get("render"):
+            return "ready"
+        return "recorded" if pr.get("takes") else "draft"
+
+    def project_view(pr: dict) -> dict:
+        s = store.songs.get(pr["song_id"])
+        owner = store.get_profile(pr["owner"])
+        rd = pr.get("render")
+        return {
+            "id": pr["id"], "owner": pr["owner"], "owner_name": owner["name"] if owner else "Ukendt", "owner_color": owner["color"] if owner else "muted",
+            "song_id": pr["song_id"], "song_title": s["title"] if s else "Sang er slettet", "song_artist": s.get("artist", "") if s else "",
+            "has_video": s.get("has_video", False) if s else False,
+            "title": pr.get("title") or (s["title"] if s else "Sang"), "created": pr["created"], "updated": pr["updated"], "saved": pr.get("saved", False),
+            "preset": pr.get("preset"), "overrides": pr.get("overrides", {}), "backing_gain": pr.get("backing_gain", 0.8), "vocal_gain": pr.get("vocal_gain", 1.0),
+            "takes": [{k: t[k] for k in ("id", "track", "label", "created", "duration", "kept", "mic")} for t in pr.get("takes", [])],
+            "status": status_of(pr), "render": ({"preset": rd["preset"], "at": rd["at"]} if rd else None),
+        }
+
+    # ------------------------------------------------------------------ åbne endpoints
+    @app.get("/api/health")
+    def health():
+        return {"ok": True, "version": config.VERSION}
+
+    @app.get("/api/config")
+    def get_config(request: Request):
+        return {
+            "version": config.VERSION,
+            "presets": presets.public_list(),
+            "default_preset": presets.DEFAULT_PRESET,
+            "note_names": keydetect.NOTE_NAMES,
+            "colors": PROFILE_COLORS,
+            "admin": bool(admin_user(request)),
+            "profiles": [{"id": p["id"], "name": p["name"], "color": p["color"]} for p in store.profiles()],
+        }
+
+    @app.get("/api/songs")
+    def list_songs(q: str = "", letter: str = "", sort: str = "title"):
+        res = store.search_songs(q, letter, sort)
+        return {"songs": [song_view(s) for s in res], "letters": store.letters(), "total": len(store.songs)}
+
+    @app.get("/api/songs/{sid}")
+    def one_song(sid: str):
+        s = store.songs.get(sid)
+        if not s:
+            raise HTTPException(404, "Sangen findes ikke")
+        return song_view(s)
+
+    @app.get("/api/songs/{sid}/media")
+    def song_media(sid: str):
+        s = store.songs.get(sid)
+        if not s:
+            raise HTTPException(404, "Sangen findes ikke")
+        p = store.song_dir(sid) / s["file"]
+        mt = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+        return FileResponse(p, media_type=mt, content_disposition_type="inline")
+
+    @app.get("/api/songs/{sid}/audio")
+    def song_audio(sid: str):
+        if sid not in store.songs:
+            raise HTTPException(404, "Sangen findes ikke")
+        return FileResponse(store.song_dir(sid) / "backing.wav", media_type="audio/wav", content_disposition_type="inline")
+
+    @app.get("/api/jobs/{jid}")
+    def job_status(jid: str):
+        j = jobs.get(jid)
+        if not j:
+            raise HTTPException(404, "Opgaven findes ikke")
+        return {k: j[k] for k in ("id", "status", "progress", "message", "error", "result")}
+
+    # ------------------------------------------------------------------ admin: login
+    @app.get("/api/me")
+    def me(request: Request):
+        u = admin_user(request)
+        return {"admin": bool(u), "user": u}
+
+    @app.post("/api/admin/login")
+    def login(body: LoginIn, request: Request, response: Response):
+        ip = ip_of(request)
+        if limiter.blocked(ip):
+            store.audit("system", "login blokeret (for mange forsøg)", "", ip)
+            raise HTTPException(429, "For mange forsøg. Vent fem minutter og prøv igen")
+        adm = store.db["admin"]
+        ok = body.username.strip() == adm["user"] and auth.verify_password(body.password, adm)
+        if not ok:
+            limiter.fail(ip)
+            time.sleep(0.6)
+            store.audit("system", "login mislykkedes", "", ip)
+            raise HTTPException(401, "Forkert brugernavn eller adgangskode")
+        limiter.clear(ip)
+        response.set_cookie(auth.COOKIE, sessions.make(adm["user"]), max_age=sessions.max_age, httponly=True, secure=cfg.cookie_secure, samesite="lax", path="/")
+        store.audit("admin", "login", "", ip)
+        return {"admin": True, "user": adm["user"]}
+
+    @app.post("/api/admin/logout")
+    def logout(request: Request, response: Response):
+        response.delete_cookie(auth.COOKIE, path="/")
+        store.audit(actor(request), "logout", "", ip_of(request))
+        return {"admin": False}
+
+    @app.post("/api/admin/password")
+    def change_password(body: PasswordIn, request: Request):
+        need_admin(request)
+        adm = store.db["admin"]
+        if not auth.verify_password(body.old, adm):
+            raise HTTPException(400, "Den gamle adgangskode er forkert")
+        prob = auth.password_problem(body.new)
+        if prob:
+            raise HTTPException(400, prob)
+        store.db["admin"] = {"user": adm["user"], **auth.hash_password(body.new)}
+        store.save_db()
+        store.audit("admin", "adgangskode ændret", "", ip_of(request))
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ admin: profiler
+    @app.post("/api/admin/profiles")
+    def add_profile(body: ProfileIn, request: Request):
+        need_admin(request)
+        if len(store.profiles()) >= 12:
+            raise HTTPException(400, "Der kan højst være 12 profiler")
+        p = store.add_profile(body.name, body.color or "")
+        store.audit("admin", "profil oprettet", p["id"], ip_of(request))
+        return p
+
+    @app.patch("/api/admin/profiles/{pid}")
+    def edit_profile(pid: str, body: ProfileIn, request: Request):
+        need_admin(request)
+        p = store.update_profile(pid, name=body.name, color=body.color)
+        if not p:
+            raise HTTPException(404, "Profilen findes ikke")
+        store.audit("admin", "profil ændret", pid, ip_of(request))
+        return p
+
+    @app.delete("/api/admin/profiles/{pid}")
+    def del_profile(pid: str, request: Request):
+        need_admin(request)
+        n = sum(1 for pr in store.projects.values() if pr["owner"] == pid)
+        if n:
+            raise HTTPException(409, f"Profilen har {n} sange. Slet eller behold dem først")
+        store.delete_profile(pid)
+        store.audit("admin", "profil slettet", pid, ip_of(request))
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ admin: sange
+    @app.get("/api/admin/songs")
+    def admin_songs(request: Request, q: str = ""):
+        need_admin(request)
+        return {"songs": [song_view(s, admin=True) for s in store.search_songs(q)]}
+
+    @app.post("/api/admin/songs")
+    def upload_song(request: Request, file: UploadFile = File(...), title: str = Form(""), artist: str = Form("")):
+        need_admin(request)
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in songs.EXTS:
+            raise HTTPException(400, f"Filtypen {ext or '(ingen)'} understøttes ikke")
+        tmpdir = cfg.samples / ".tmp"
+        tmpdir.mkdir(parents=True, exist_ok=True)
+        tmp = tmpdir / f"{new_id()}{ext}"
+        limit = cfg.max_upload_mb * 1024 * 1024
+        size = 0
+        try:
+            with open(tmp, "wb") as out:
+                while chunk := file.file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > limit:
+                        raise HTTPException(413, f"Filen er større end {cfg.max_upload_mb} MB")
+                    out.write(chunk)
+            try:
+                s = songs.import_file(store, tmp, title=title or None, artist=artist if artist else None, move=True, original_name=file.filename)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+            except audio.AudioError as e:
+                raise HTTPException(400, f"Lyden kunne ikke læses: {e}")
+        finally:
+            tmp.unlink(missing_ok=True)
+        store.audit("admin", "sang importeret", s["id"], ip_of(request))
+        return song_view(s, admin=True)
+
+    @app.patch("/api/admin/songs/{sid}")
+    def patch_song(sid: str, body: SongPatch, request: Request):
+        need_admin(request)
+        if sid not in store.songs:
+            raise HTTPException(404, "Sangen findes ikke")
+        if body.mode is not None and body.mode not in ("major", "minor", "chromatic"):
+            raise HTTPException(400, "Ukendt toneart")
+        s = songs.update_song(store, sid, body.title, body.artist, body.tonic, body.mode)
+        store.audit("admin", "sang ændret", sid, ip_of(request))
+        return song_view(s, admin=True)
+
+    @app.post("/api/admin/songs/{sid}/detect-key")
+    def detect(sid: str, request: Request):
+        need_admin(request)
+        if sid not in store.songs:
+            raise HTTPException(404, "Sangen findes ikke")
+        return song_view(songs.redetect_key(store, sid), admin=True)
+
+    @app.delete("/api/admin/songs/{sid}")
+    def delete_song(sid: str, request: Request):
+        need_admin(request)
+        if sid not in store.songs:
+            raise HTTPException(404, "Sangen findes ikke")
+        n = sum(1 for p in store.projects.values() if p["song_id"] == sid)
+        if n:
+            raise HTTPException(409, f"Sangen bruges af {n} optagelser og kan ikke slettes")
+        store.delete_song(sid)
+        store.audit("admin", "sang slettet", sid, ip_of(request))
+        return {"ok": True}
+
+    @app.post("/api/admin/import/scan")
+    def scan_import(request: Request):
+        need_admin(request)
+        ip = ip_of(request)
+
+        def work(progress):
+            files = sorted(p for p in cfg.import_dir.rglob("*") if p.is_file() and p.suffix.lower() in songs.EXTS)
+            done = set(store.db.get("imported", []))
+            todo = []
+            for f in files:
+                st = f.stat()
+                sig = f"{f.relative_to(cfg.import_dir)}|{st.st_size}|{int(st.st_mtime)}"
+                if sig not in done:
+                    todo.append((f, sig))
+            added, errors = 0, []
+            for i, (f, sig) in enumerate(todo):
+                progress(i / max(1, len(todo)), f"Henter {f.name}")
+                try:
+                    songs.import_file(store, f, move=False)
+                    added += 1
+                    done.add(sig)
+                except Exception as e:
+                    errors.append({"file": f.name, "error": str(e)})
+                    if isinstance(e, ValueError):
+                        done.add(sig)  # ugyldig fil: prøv ikke igen og igen
+            store.db["imported"] = sorted(done)
+            store.save_db()
+            store.audit("admin", f"importmappe scannet: {added} nye", "", ip)
+            return {"found": len(files), "added": added, "skipped": len(files) - len(todo), "errors": errors}
+
+        return jobs.submit("import", "scan", work)
+
+    # ------------------------------------------------------------------ admin: drift
+    @app.get("/api/admin/health")
+    def admin_health(request: Request):
+        need_admin(request)
+        du = shutil.disk_usage(cfg.data_dir)
+        backs = sorted(cfg.backups.glob("*.tar.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
+        last = None
+        if backs:
+            st = backs[0].stat()
+            last = {"name": backs[0].name, "at": st.st_mtime, "size": st.st_size, "age_hours": round((time.time() - st.st_mtime) / 3600, 1)}
+        try:
+            ff = subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=10).stdout.decode().splitlines()[0]
+        except Exception:
+            ff = None
+        return {
+            "version": config.VERSION, "uptime_s": int(time.time() - START),
+            "disk": {"total": du.total, "free": du.free, "used": du.used},
+            "counts": {"profiles": len(store.profiles()), "songs": len(store.songs), "projects": len(store.projects)},
+            "backup": last, "backup_count": len(backs), "ffmpeg": ff,
+            "import_dir_files": sum(1 for p in cfg.import_dir.rglob("*") if p.is_file()),
+        }
+
+    @app.get("/api/admin/log")
+    def admin_log(request: Request):
+        need_admin(request)
+        return {"log": store.read_audit(200)}
+
+    # ------------------------------------------------------------------ projekter
+    @app.get("/api/projects")
+    def list_projects(owner: str = ""):
+        res = [pr for pr in store.projects.values() if (not owner or pr["owner"] == owner)]
+        res.sort(key=lambda p: -p["updated"])
+        return {"projects": [project_view(p) for p in res]}
+
+    @app.post("/api/projects")
+    def create_project(body: ProjectIn, request: Request):
+        p = me_profile(request)
+        if not p:
+            raise HTTPException(400, "Vælg en profil først")
+        s = store.songs.get(body.song_id)
+        if not s:
+            raise HTTPException(404, "Sangen findes ikke")
+        pr = {
+            "id": new_id(), "owner": p["id"], "song_id": s["id"], "title": s["title"], "created": now(), "updated": now(), "saved": False,
+            "preset": presets.DEFAULT_PRESET, "overrides": {}, "backing_gain": 0.8, "vocal_gain": 1.0, "takes": [], "render": None,
+        }
+        store.save_project(pr)
+        return project_view(pr)
+
+    @app.get("/api/projects/{pid}")
+    def get_project(pid: str):
+        return project_view(project_or_404(pid))
+
+    @app.patch("/api/projects/{pid}")
+    def patch_project(pid: str, body: ProjectPatch, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        if body.title is not None and body.title.strip():
+            pr["title"] = body.title.strip()[:120]
+        if body.backing_gain is not None:
+            pr["backing_gain"] = body.backing_gain
+        if body.vocal_gain is not None:
+            pr["vocal_gain"] = body.vocal_gain
+        store.save_project(pr)
+        return project_view(pr)
+
+    @app.delete("/api/projects/{pid}")
+    def delete_project(pid: str, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        store.delete_project(pid)
+        store.audit(actor(request), "sang slettet", pid, ip_of(request))
+        return {"ok": True}
+
+    @app.post("/api/projects/{pid}/takes")
+    def add_take(
+        pid: str,
+        request: Request,
+        file: UploadFile = File(...),
+        track: int = Form(1),
+        label: str = Form(""),
+        pre_roll_ms: float = Form(0.0),
+        latency_ms: float = Form(0.0),
+        mic: str = Form(""),
+    ):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        rd = store.rec_dir(pid)
+        rd.mkdir(parents=True, exist_ok=True)
+        tid = new_id()
+        dst = rd / f"take_{tid}.wav"
+        limit = 600 * 1024 * 1024
+        size = 0
+        with open(dst, "wb") as out:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    out.close()
+                    dst.unlink(missing_ok=True)
+                    raise HTTPException(413, "Optagelsen er for stor")
+                out.write(chunk)
+        try:
+            info = sf.info(str(dst))
+        except Exception:
+            dst.unlink(missing_ok=True)
+            raise HTTPException(400, "Optagelsen kunne ikke læses som lyd")
+        if info.duration < 0.5:
+            dst.unlink(missing_ok=True)
+            raise HTTPException(400, "Optagelsen er for kort")
+        if info.duration > 15 * 60:
+            dst.unlink(missing_ok=True)
+            raise HTTPException(400, "Optagelsen er for lang")
+        pre = max(-1000.0, min(8000.0, pre_roll_ms))
+        lat = max(0.0, min(1500.0, latency_ms))
+        take = {
+            "id": tid, "track": max(1, min(4, track)), "label": (label or f"Spor {track}")[:40], "file": dst.name, "created": now(),
+            "pre_roll_ms": round(pre, 1), "latency_ms": round(lat, 1), "offset_ms": round(pre + lat, 1), "mic": mic[:80],
+            "kept": True, "duration": round(info.duration, 2), "sr": info.samplerate,
+        }
+        with store.lock:
+            pr["takes"].append(take)
+            store.save_project(pr)
+        return {k: take[k] for k in ("id", "track", "label", "created", "duration", "kept", "mic")}
+
+    @app.patch("/api/projects/{pid}/takes/{tid}")
+    def patch_take(pid: str, tid: str, body: TakePatch, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        for t in pr["takes"]:
+            if t["id"] == tid:
+                if body.kept is not None:
+                    t["kept"] = body.kept
+                if body.label is not None:
+                    t["label"] = body.label[:40]
+                store.save_project(pr)
+                return project_view(pr)
+        raise HTTPException(404, "Optagelsen findes ikke")
+
+    @app.delete("/api/projects/{pid}/takes/{tid}")
+    def delete_take(pid: str, tid: str, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        t = next((t for t in pr["takes"] if t["id"] == tid), None)
+        if not t:
+            raise HTTPException(404, "Optagelsen findes ikke")
+        with store.lock:
+            pr["takes"] = [x for x in pr["takes"] if x["id"] != tid]
+            for f in [store.rec_dir(pid) / t["file"], *list((store.rec_dir(pid) / "fx").glob(f"{tid}_*.wav"))]:
+                f.unlink(missing_ok=True)
+            if not any(x.get("kept", True) for x in pr["takes"]):
+                pr["render"] = None
+            store.save_project(pr)
+        return project_view(pr)
+
+    @app.get("/api/projects/{pid}/takes/{tid}.wav")
+    def take_audio(pid: str, tid: str):
+        pr = project_or_404(pid)
+        t = next((t for t in pr["takes"] if t["id"] == tid), None)
+        if not t:
+            raise HTTPException(404, "Optagelsen findes ikke")
+        return FileResponse(store.rec_dir(pid) / t["file"], media_type="audio/wav")
+
+    @app.post("/api/projects/{pid}/render")
+    def start_render(pid: str, body: RenderIn, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        if body.preset not in presets.PRESETS:
+            raise HTTPException(400, "Ukendt stemmeeffekt")
+        if not any(t.get("kept", True) for t in pr["takes"]):
+            raise HTTPException(400, "Der er ingen optagelse at lave effekt på endnu")
+        ov = {k: getattr(body, k) for k in ("strength", "tau_ms", "reverb_wet") if getattr(body, k) is not None}
+        bg = body.backing_gain if body.backing_gain is not None else pr.get("backing_gain", 0.8)
+        vg = body.vocal_gain if body.vocal_gain is not None else pr.get("vocal_gain", 1.0)
+
+        def work(progress):
+            with store.lock:
+                cur = store.projects.get(pid)
+                if not cur:
+                    raise RuntimeError("Sangen findes ikke mere")
+                takes = [dict(t) for t in cur["takes"] if t.get("kept", True)]
+                song = store.songs.get(cur["song_id"])
+            key = (song or {}).get("key") or {}
+            tonic, mode = key.get("tonic"), key.get("mode")
+            rd = store.rec_dir(pid)
+            fxd = rd / "fx"
+            fxd.mkdir(parents=True, exist_ok=True)
+            n = len(takes)
+            vocals = []
+            for i, t in enumerate(takes):
+                src = rd / t["file"]
+                k = render.params_key(body.preset, ov, tonic, mode, t["offset_ms"], True, src)
+                dst = fxd / f"{t['id']}_{k}.wav"
+                if not dst.exists():
+                    render.render_take(
+                        src, dst, body.preset, ov, tonic, mode, t["offset_ms"], True,
+                        progress=lambda v, m, i=i: progress(0.02 + 0.9 * (i + v) / n, m),
+                    )
+                else:
+                    dst.touch()
+                # behold kun de seneste 8 versioner pr. optagelse
+                olds = sorted(fxd.glob(f"{t['id']}_*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+                for old in olds[8:]:
+                    old.unlink(missing_ok=True)
+                vocals.append((dst, vg))
+            backing = store.song_dir(song["id"]) / "backing.wav" if song else None
+            mix = rd / "mix.wav"
+            render.render_mix(backing, vocals, mix, bg, progress=progress)
+            (rd / "mix.mp3").unlink(missing_ok=True)
+            with store.lock:
+                cur = store.projects.get(pid)
+                if cur:
+                    cur["preset"] = body.preset
+                    cur["overrides"] = ov
+                    cur["backing_gain"], cur["vocal_gain"] = bg, vg
+                    cur["render"] = {"preset": body.preset, "at": now()}
+                    store.save_project(cur)
+            return {"project": pid}
+
+        return jobs.submit("render", pid, work)
+
+    def mix_path(pid: str) -> Path:
+        p = store.rec_dir(pid) / "mix.wav"
+        if not p.exists():
+            raise HTTPException(404, "Der er ikke lavet en færdig version endnu")
+        return p
+
+    def dl_name(pr: dict, ext: str) -> str:
+        owner = store.get_profile(pr["owner"])
+        return safe_filename(f"{pr.get('title') or 'Sang'} - {owner['name'] if owner else ''}".strip(" -")) + ext
+
+    @app.get("/api/projects/{pid}/mix.wav")
+    def mix_wav(pid: str, download: int = 0):
+        pr = project_or_404(pid)
+        return FileResponse(mix_path(pid), media_type="audio/wav", filename=dl_name(pr, ".wav") if download else None, content_disposition_type="attachment" if download else "inline")
+
+    @app.get("/api/projects/{pid}/mix.mp3")
+    def mix_mp3(pid: str, download: int = 0):
+        pr = project_or_404(pid)
+        w = mix_path(pid)
+        m = store.rec_dir(pid) / "mix.mp3"
+        if not m.exists() or m.stat().st_mtime < w.stat().st_mtime:
+            audio.to_mp3(w, m)
+        return FileResponse(m, media_type="audio/mpeg", filename=dl_name(pr, ".mp3") if download else None, content_disposition_type="attachment" if download else "inline")
+
+    def build_export(pr: dict, target: Path) -> list[str]:
+        """Skriv mix og enkeltspor ind i en mappe. Returnerer filnavne."""
+        pid = pr["id"]
+        rd = store.rec_dir(pid)
+        target.mkdir(parents=True, exist_ok=True)
+        names = []
+        shutil.copy2(mix_path(pid), target / "Færdig sang.wav")
+        names.append("Færdig sang.wav")
+        m = rd / "mix.mp3"
+        if not m.exists() or m.stat().st_mtime < (rd / "mix.wav").stat().st_mtime:
+            audio.to_mp3(rd / "mix.wav", m)
+        shutil.copy2(m, target / "Færdig sang.mp3")
+        names.append("Færdig sang.mp3")
+        s = store.songs.get(pr["song_id"])
+        if s and (store.song_dir(s["id"]) / "backing.wav").exists():
+            shutil.copy2(store.song_dir(s["id"]) / "backing.wav", target / "Instrumental.wav")
+            names.append("Instrumental.wav")
+        rd_fx = rd / "fx"
+        rr = pr.get("render") or {}
+        for i, t in enumerate([t for t in pr["takes"] if t.get("kept", True)], 1):
+            raw = rd / t["file"]
+            if raw.exists():
+                shutil.copy2(raw, target / f"Stemme {i} (rå).wav")
+                names.append(f"Stemme {i} (rå).wav")
+            fxs = sorted(rd_fx.glob(f"{t['id']}_*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if fxs:
+                shutil.copy2(fxs[0], target / f"Stemme {i} (med effekt).wav")
+                names.append(f"Stemme {i} (med effekt).wav")
+        return names
+
+    @app.get("/api/projects/{pid}/export.zip")
+    def export_zip(pid: str, bg: BackgroundTasks):
+        pr = project_or_404(pid)
+        mix_path(pid)
+        tmpd = Path(tempfile.mkdtemp(prefix="export-", dir=cfg.exports))
+        names = build_export(pr, tmpd / "files")
+        zpath = tmpd / "sang.zip"
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:
+            for n in names:
+                z.write(tmpd / "files" / n, n)
+        bg.add_task(shutil.rmtree, tmpd, True)
+        return FileResponse(zpath, media_type="application/zip", filename=dl_name(pr, ".zip"))
+
+    @app.post("/api/projects/{pid}/save")
+    def save_project(pid: str, request: Request, title: str = Form("")):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        mix_path(pid)
+        if title.strip():
+            pr["title"] = title.strip()[:120]
+        pr["saved"] = True
+        store.save_project(pr)
+        owner = store.get_profile(pr["owner"])
+        folder = cfg.exports / safe_filename(owner["name"] if owner else "Ukendt") / safe_filename(pr.get("title") or "Sang")
+        build_export(pr, folder)
+        store.audit(actor(request), "sang gemt", pid, ip_of(request))
+        return project_view(pr)
+
+    # ------------------------------------------------------------------ statiske filer
+    app.mount("/", StaticFiles(directory=cfg.static_dir, html=True), name="static")
+    app.state.store = store
+    app.state.cfg = cfg
+    app.state.jobs = jobs
+    return app

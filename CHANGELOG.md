@@ -1,0 +1,9 @@
+# Ændringslog
+
+## 0.1.0 – 16. december 2026
+Første version til test med et barn.
+- Børneflow: vælg profil, vælg sang, optag med nedtælling, vælg stemme, lyt, gem, hent.
+- Auto-Tune bagefter optagelsen (rå stemme gemmes uændret): Natural, Popstjerne, Robot, T-Pain, Rumvæsen og Ren stemme.
+- Syng med uden optagelse. Mine sange og familiens sange.
+- Voksen: login, profiler, sange (upload, importmappe, omdøb med filnavn, toneart), mikrofonvalg (også to mikrofoner), synk-justering, log, overblik, skift adgangskode.
+- HTTPS via Caddy og Cloudflare DNS-01 (ingen lyd gennem Cloudflare). Nattelig backup med valgfri kopi til Jottacloud.

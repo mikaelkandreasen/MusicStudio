@@ -1,0 +1,542 @@
+/* Familiens musikstudie – brugerflade. Ingen eksterne kald. */
+"use strict";
+const $app = document.getElementById("app");
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+const S = { cfg: null, admin: false, profile: null, cleanup: [] };
+
+/* ---------- hjælpere ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "text") el.textContent = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+  return el;
+}
+function toast(msg, err) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.className = err ? "err" : ""; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = "none"), err ? 7000 : 3500);
+}
+async function api(path, opt = {}) {
+  const headers = { "X-Studio": "1", ...(opt.headers || {}) };
+  if (S.profile) headers["X-Profile"] = S.profile.id;
+  let body = opt.body;
+  if (opt.json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opt.json); }
+  let r;
+  try { r = await fetch("/api" + path, { method: opt.method || "GET", headers, body }); }
+  catch (e) { throw new Error("Studiet svarer ikke. Tjek netværket og prøv igen"); }
+  if (!r.ok) {
+    let d = "Noget gik galt";
+    try { const j = await r.json(); d = typeof j.detail === "string" ? j.detail : d; } catch (e) {}
+    const err = new Error(d); err.status = r.status; throw err;
+  }
+  return r.status === 204 ? null : r.json();
+}
+const fmtTime = (s) => { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(0) + " MB");
+const fmtDate = (t) => new Date(t * 1000).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" });
+function dot(color) { return h("span", { class: "dot c-" + (color || "muted") }); }
+function confirmBox(text, yes = "Ja, slet", danger = true) {
+  return new Promise((res) => {
+    const d = h("dialog", {}, h("p", { text }), h("div", { class: "row end" },
+      h("button", { onclick: () => { d.close(); res(false); } }, "Nej, behold"),
+      h("button", { class: danger ? "danger" : "primary", onclick: () => { d.close(); res(true); } }, yes)));
+    d.addEventListener("close", () => { d.remove(); res(false); });
+    document.body.append(d); d.showModal();
+  });
+}
+function onLeave(fn) { S.cleanup.push(fn); }
+function setPage(...nodes) { $app.replaceChildren(...nodes); window.scrollTo(0, 0); }
+function back(href, text = "Tilbage") { return h("p", {}, h("a", { href }, "← " + text)); }
+async function pollJob(id, onProgress) {
+  for (;;) {
+    const j = await api("/jobs/" + id);
+    if (onProgress) onProgress(j);
+    if (j.status === "done") return j.result;
+    if (j.status === "error") throw new Error(j.error || "Opgaven fejlede");
+    await new Promise((r) => setTimeout(r, 600));
+  }
+}
+
+/* ---------- start ---------- */
+async function loadConfig() {
+  S.cfg = await api("/config");
+  S.admin = S.cfg.admin;
+  const id = LS.get("profile", null);
+  S.profile = S.cfg.profiles.find((p) => p.id === id) || null;
+  renderTop();
+}
+function renderTop() {
+  const who = document.getElementById("who");
+  who.replaceChildren(...(S.profile ? [dot(S.profile.color), S.profile.name] : []));
+  document.getElementById("switch").hidden = !S.profile;
+  document.getElementById("adminlink").textContent = S.admin ? "Voksen (logget ind)" : "Voksen";
+}
+document.getElementById("switch").addEventListener("click", () => { S.profile = null; LS.set("profile", null); renderTop(); location.hash = "#/"; });
+
+const routes = [];
+function route(re, fn) { routes.push([re, fn]); }
+async function router() {
+  S.cleanup.splice(0).forEach((f) => { try { f(); } catch (e) {} });
+  const path = location.hash.replace(/^#/, "") || "/";
+  try {
+    if (!S.cfg) await loadConfig();
+    const needProfile = !path.startsWith("/admin");
+    if (needProfile && !S.profile && path !== "/") { location.hash = "#/"; return; }
+    for (const [re, fn] of routes) {
+      const m = path.match(re);
+      if (m) { await fn(...m.slice(1).map(decodeURIComponent)); $app.focus({ preventScroll: true }); return; }
+    }
+    location.hash = "#/";
+  } catch (e) {
+    setPage(h("h1", { text: "Det gik ikke helt som det skulle" }), h("p", { class: "lead", text: e.message }), h("p", {}, h("a", { class: "btn primary", href: "#/" }, "Til forsiden")));
+  }
+}
+window.addEventListener("hashchange", router);
+
+/* ---------- profilvalg og forside ---------- */
+route(/^\/$/, async () => {
+  await loadConfig();
+  if (!S.profile) {
+    const ps = S.cfg.profiles;
+    setPage(
+      h("p", { class: "eyebrow" }, "Familiens musikstudie"),
+      h("h1", { text: "Hvem synger i dag?" }),
+      ps.length
+        ? h("div", { class: "profiles" }, ps.map((p) => h("button", { class: "profile", onclick: () => { S.profile = p; LS.set("profile", p.id); renderTop(); location.hash = "#/home"; } }, dot(p.color), p.name)))
+        : h("div", { class: "hint" }, "Der er ingen profiler endnu. En voksen opretter dem under ", h("a", { href: "#/admin" }, "Voksen"), "."),
+    );
+    return;
+  }
+  location.hash = "#/home";
+});
+
+route(/^\/home$/, async () => {
+  const tile = (n, title, text, href) => h("a", { class: "tile", href }, h("div", { class: "n" }, n), h("h2", { text: title }), h("p", { text }));
+  setPage(
+    h("p", { class: "eyebrow" }, "Hej " + S.profile.name),
+    h("h1", { text: "Hvad vil du lave?" }),
+    h("div", { class: "tiles" },
+      tile("1", "Optag en sang", "Vælg en sang og syng. Bagefter vælger du en stemme.", "#/songs/record"),
+      tile("2", "Auto-Tune", "Gør en optagelse til robot, popstjerne eller alien.", "#/mine/tune"),
+      tile("3", "Syng med", "Syng med på sangen og se teksten. Uden optagelse.", "#/songs/sing"),
+      tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play")),
+  );
+});
+
+/* ---------- sangvalg ---------- */
+route(/^\/songs\/(record|sing)$/, async (mode) => {
+  const st = { q: "", letter: "", sort: "title" };
+  const list = h("div", { class: "list" });
+  const letters = h("div", { class: "letters" });
+  const count = h("p", { class: "muted" });
+  const input = h("input", { type: "search", placeholder: "Søg på titel eller kunstner", "aria-label": "Søg", autocomplete: "off" });
+  async function load() {
+    const r = await api("/songs?" + new URLSearchParams(st));
+    list.replaceChildren(...(r.songs.length ? r.songs.map((s) => h("button", { class: "item", onclick: () => (location.hash = `#/${mode}/${s.id}`) },
+      h("div", { class: "t" }, h("b", { text: s.title }), h("span", { text: [s.artist, fmtTime(s.duration), s.key.label].filter(Boolean).join(" · ") })),
+      s.has_video ? h("span", { class: "tag" }, "Video") : null)) : [h("p", { class: "muted", style: "padding:20px 8px" }, r.total ? "Ingen sange matcher. Prøv et andet ord." : "Der er ingen sange endnu. Bed en voksen om at tilføje nogle.")]));
+    const all = [["", "Alle"], ...r.letters.map((l) => [l, l])];
+    letters.replaceChildren(...all.map(([v, t]) => h("button", { class: st.letter === v ? "on" : "", onclick: () => { st.letter = v; load(); } }, t)));
+    count.textContent = r.songs.length + " af " + r.total + " sange";
+  }
+  let tm; input.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { st.q = input.value; load(); }, 200); });
+  setPage(back("#/home"), h("p", { class: "eyebrow" }, mode === "record" ? "Optag en sang" : "Syng med"), h("h1", { text: "Vælg en sang" }),
+    h("div", { class: "search" }, input), letters, count, list);
+  await load(); input.focus();
+});
+
+/* ---------- indstillinger til mikrofon (på denne computer) ---------- */
+const mic = {
+  get id() { return LS.get("micId", ""); }, get id2() { return LS.get("micId2", ""); },
+  get duet() { return LS.get("duet", false) && !!this.id2; }, get adjust() { return LS.get("latAdjust", 0); },
+};
+function audioConstraints(deviceId) {
+  const c = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+  if (deviceId) c.deviceId = { exact: deviceId };
+  return { audio: c };
+}
+
+/* ---------- optager ---------- */
+class Capture {
+  constructor(deviceId) { this.deviceId = deviceId; this.chunks = []; this.n = 0; this.marks = {}; this.onlevel = null; }
+  async open() {
+    try { this.stream = await navigator.mediaDevices.getUserMedia(audioConstraints(this.deviceId)); }
+    catch (e) {
+      if (this.deviceId && e.name === "OverconstrainedError") { this.stream = await navigator.mediaDevices.getUserMedia(audioConstraints("")); }
+      else throw e;
+    }
+    this.ctx = new AudioContext({ latencyHint: "interactive" });
+    await this.ctx.audioWorklet.addModule("/recorder-worklet.js");
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    this.node = new AudioWorkletNode(this.ctx, "rec-worklet", { numberOfInputs: 1, numberOfOutputs: 0 });
+    this.node.port.onmessage = (e) => {
+      const d = e.data;
+      if (d.pcm) { this.chunks.push(d.pcm); this.n += d.pcm.length; }
+      else if (d.level !== undefined) { if (this.onlevel) this.onlevel(d.level); }
+      else if (d.mark && this.marks[d.mark]) this.marks[d.mark](d.at);
+      else if (d.done && this.doneRes) this.doneRes(d.total);
+    };
+    src.connect(this.node);
+    const t = this.stream.getAudioTracks()[0];
+    this.label = t.label; this.settings = t.getSettings();
+    return this;
+  }
+  get sampleRate() { return this.ctx.sampleRate; }
+  autoLatencyMs() { return ((this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0) + (this.settings.latency || 0)) * 1000; }
+  mark() { return new Promise((res) => { const k = String(Math.random()); this.marks[k] = res; this.node.port.postMessage({ mark: k }); }); }
+  async stop() {
+    const total = await new Promise((res) => { this.doneRes = res; this.node.port.postMessage({ stop: true }); });
+    this.stream.getTracks().forEach((t) => t.stop());
+    await this.ctx.close().catch(() => {});
+    const out = new Float32Array(this.n); let o = 0;
+    for (const c of this.chunks) { out.set(c, o); o += c.length; }
+    return out;
+  }
+  abort() { try { this.stream.getTracks().forEach((t) => t.stop()); this.ctx.close(); } catch (e) {} }
+}
+function wavBlob(f32, sr) {
+  const n = f32.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0, o = 44; i < n; i++, o += 2) { const s = Math.max(-1, Math.min(1, f32[i])); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+  return new Blob([buf], { type: "audio/wav" });
+}
+function peakOf(f) { let p = 0; for (let i = 0; i < f.length; i += 3) { const a = Math.abs(f[i]); if (a > p) p = a; } return p; }
+
+route(/^\/record\/([\w-]+)$/, async (sid) => {
+  const song = await api("/songs/" + sid);
+  let cap = null, cap2 = null, recording = false, project = null;
+  const video = h("video", { playsinline: true, preload: "auto", src: `/api/songs/${sid}/media` });
+  const overlay = h("div", { class: "overlay", hidden: true });
+  const cover = song.has_video ? null : h("div", { class: "cover" }, song.title);
+  const meterBar = h("i"); const meter = h("div", { class: "meter", "aria-hidden": "true" }, meterBar);
+  const status = h("p", { class: "lead" }, "Sæt høretelefonerne på, og tryk så på knappen.");
+  const startBtn = h("button", { class: "primary big" }, "Start optagelse");
+  const stopBtn = h("button", { class: "big", hidden: true }, "Stop");
+  const hints = h("div", { class: "stack" });
+  hints.append(h("div", { class: "hint" }, "Brug høretelefoner. Ellers hører mikrofonen sangen fra højttaleren, og stemmen bliver rodet."));
+  const dev = mic.id ? "" : "Mikrofon: computerens standard. En voksen kan vælge en anden under Voksen, Mikrofon.";
+  if (dev) hints.append(h("p", { class: "muted", text: dev }));
+  onLeave(() => { try { video.pause(); } catch (e) {} if (cap) cap.abort(); if (cap2) cap2.abort(); });
+
+  async function begin() {
+    startBtn.disabled = true;
+    try {
+      status.textContent = "Åbner mikrofonen. Svar ja, hvis browseren spørger.";
+      if (!navigator.mediaDevices || !window.AudioWorklet) throw new Error("Browseren kan ikke optage her. Brug Chrome og adressen med https.");
+      cap = new Capture(mic.id); await cap.open();
+      cap.onlevel = (l) => { meterBar.style.width = Math.min(100, l * 130) + "%"; meterBar.className = l > 0.95 ? "hot" : ""; };
+      if (mic.duet) { cap2 = new Capture(mic.id2); await cap2.open(); }
+      video.currentTime = 0;
+      for (let i = 3; i >= 1; i--) { overlay.hidden = false; overlay.textContent = i; status.textContent = "Gør dig klar"; await new Promise((r) => setTimeout(r, 1000)); }
+      overlay.hidden = true;
+      const t0 = performance.now();
+      const [m1, m2] = await Promise.all([cap.mark().then((a) => a), cap2 ? cap2.mark() : null]);
+      await video.play();
+      const pre1 = (m1 / cap.sampleRate) * 1000, pre2 = m2 != null ? (m2 / cap2.sampleRate) * 1000 : 0;
+      recording = true; startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Du synger nu";
+      cap.pre = pre1; if (cap2) cap2.pre = pre2;
+      await new Promise((res) => { video.onended = res; stopBtn.onclick = res; });
+      await finish();
+    } catch (e) {
+      if (cap) cap.abort(); if (cap2) cap2.abort(); cap = cap2 = null;
+      startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true; overlay.hidden = true; video.pause();
+      status.textContent = e.name === "NotAllowedError" ? "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad." : e.name === "NotFoundError" ? "Der er ingen mikrofon. Tjek at den sidder i." : e.message;
+      status.className = "lead hint warn";
+    }
+  }
+  async function finish() {
+    video.pause(); recording = false; stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer optagelsen";
+    const caps = [cap, cap2].filter(Boolean);
+    const data = await Promise.all(caps.map((c) => c.stop()));
+    const adjust = mic.adjust;
+    if (!project) project = await api("/projects", { method: "POST", json: { song_id: sid } });
+    let kept = 0;
+    for (let i = 0; i < caps.length; i++) {
+      const c = caps[i];
+      if (peakOf(data[i]) < 0.01) { toast(i === 0 ? "Optagelsen er næsten helt stille. Tjek mikrofonen" : "Mikrofon 2 gav ingen lyd", true); if (i === 0) continue; else continue; }
+      const fd = new FormData();
+      fd.append("file", wavBlob(data[i], c.sampleRate), "take.wav");
+      fd.append("track", String(i + 1)); fd.append("label", i === 0 ? "Stemme" : "Stemme 2");
+      fd.append("pre_roll_ms", String(Math.round(c.pre))); fd.append("latency_ms", String(Math.max(0, Math.round(c.autoLatencyMs() + adjust))));
+      fd.append("mic", (c.label || "").slice(0, 80));
+      await api(`/projects/${project.id}/takes`, { method: "POST", body: fd }); kept++;
+    }
+    cap = cap2 = null;
+    if (!kept) { status.textContent = "Der blev ikke optaget noget. Prøv igen."; status.className = "lead hint warn"; startBtn.hidden = false; startBtn.disabled = false; stopBtn.hidden = true; stopBtn.disabled = false; return; }
+    location.hash = "#/project/" + project.id;
+  }
+  startBtn.addEventListener("click", begin);
+  setPage(back("#/songs/record", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Optag en sang"), h("h1", { text: song.title }),
+    h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn), hints);
+  if (!song.has_video) video.style.display = "none";
+});
+
+/* ---------- syng med (uden optagelse) ---------- */
+route(/^\/sing\/([\w-]+)$/, async (sid) => {
+  const song = await api("/songs/" + sid);
+  const video = h("video", { class: "player", controls: true, playsinline: true, src: `/api/songs/${sid}/media` });
+  onLeave(() => video.pause());
+  setPage(back("#/songs/sing", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Syng med"), h("h1", { text: song.title }),
+    song.has_video ? video : h("div", { class: "stage" }, h("div", { class: "cover" }, song.title), h("div", {}, video)), h("p", { class: "muted" }, "Her bliver du ikke optaget."));
+  if (!song.has_video) video.style.cssText = "position:absolute;bottom:0;left:0;right:0;z-index:2;height:54px";
+});
+
+/* ---------- mine / familiens sange ---------- */
+route(/^\/mine\/(play|tune)$/, async (mode) => {
+  let all = false;
+  const list = h("div", { class: "list" });
+  const toggle = h("button", {}, "Vis familiens sange");
+  async function load() {
+    const r = await api("/projects" + (all ? "" : "?owner=" + S.profile.id));
+    const ps = r.projects.filter((p) => p.status !== "draft");
+    list.replaceChildren(...(ps.length ? ps.map((p) => h("button", { class: "item", onclick: () => (location.hash = "#/project/" + p.id) },
+      dot(p.owner_color), h("div", { class: "t" }, h("b", { text: p.title }), h("span", { text: [p.owner_name, p.song_title !== p.title ? p.song_title : "", fmtDate(p.updated)].filter(Boolean).join(" · ") })),
+      p.status === "ready" ? h("span", { class: "tag" }, p.saved ? "Gemt" : "Klar") : h("span", { class: "tag" }, "Mangler stemme"))) :
+      [h("div", { style: "padding:24px 8px" }, h("p", { class: "lead" }, all ? "Ingen har lavet en sang endnu." : "Du har ikke lavet nogen sange endnu."), h("a", { class: "btn primary", href: "#/songs/record" }, "Optag en sang"))]));
+    toggle.textContent = all ? "Vis kun mine sange" : "Vis familiens sange";
+  }
+  toggle.addEventListener("click", () => { all = !all; load(); });
+  setPage(back("#/home"), h("p", { class: "eyebrow" }, mode === "tune" ? "Auto-Tune" : "Mine sange"),
+    h("h1", { text: mode === "tune" ? "Vælg en optagelse" : "Det, vi har lavet" }), h("div", { class: "row", style: "margin-bottom:16px" }, toggle), list);
+  await load();
+});
+
+/* ---------- projekt: vælg stemme, lyt, gem ---------- */
+route(/^\/project\/([\w-]+)$/, async (pid) => {
+  let pr = await api("/projects/" + pid);
+  const mine = S.admin || pr.owner === S.profile.id;
+  let preset = pr.preset || S.cfg.default_preset;
+  let busy = false;
+  const stage = h("div", { class: "stack" });
+  const fxBox = h("div", { class: "fx" });
+  const res = h("div", { class: "stack" });
+  const adv = { strength: null, tau: null, wet: null };
+  const bar = h("div", { class: "progress", hidden: true }, h("i")); const barTxt = h("p", { class: "muted", hidden: true });
+  function drawFx() {
+    fxBox.replaceChildren(...S.cfg.presets.map((p) => h("button", { class: p.id === preset ? "on" : "", disabled: !mine || busy, onclick: () => { preset = p.id; drawFx(); run(); } }, h("b", { text: p.label }), h("span", { text: p.hint }))));
+  }
+  async function run() {
+    if (busy) return; busy = true; drawFx(); res.replaceChildren(); bar.hidden = barTxt.hidden = false;
+    try {
+      const body = { preset };
+      if (adv.strength !== null) body.strength = adv.strength; if (adv.tau !== null) body.tau_ms = adv.tau; if (adv.wet !== null) body.reverb_wet = adv.wet;
+      const j = await api(`/projects/${pid}/render`, { method: "POST", json: body });
+      await pollJob(j.id, (s) => { bar.firstChild.style.width = Math.round((s.progress || 0) * 100) + "%"; barTxt.textContent = s.message || "Laver stemmen. Det tager et øjeblik."; });
+      pr = await api("/projects/" + pid);
+    } catch (e) { toast(e.message, true); }
+    busy = false; bar.hidden = barTxt.hidden = true; drawFx(); drawResult();
+  }
+  const titleIn = h("input", { type: "text", maxlength: "120", value: pr.title, "aria-label": "Navn på sangen" });
+  function drawResult() {
+    if (!pr.render) {
+      res.replaceChildren(h("p", { class: "lead" }, mine ? "Vælg en stemme herover. Så laver studiet sangen." : "Der er ikke valgt en stemme endnu."));
+      return;
+    }
+    const v = Date.now();
+    const audio = h("audio", { controls: true, src: `/api/projects/${pid}/mix.wav?v=${v}`, preload: "auto" });
+    onLeave(() => audio.pause());
+    const dl = (ext, label) => h("a", { class: "btn", href: `/api/projects/${pid}/mix.${ext}?download=1` }, label);
+    res.replaceChildren(
+      h("h2", { text: "Lyt til sangen" }), audio,
+      mine ? h("div", { class: "field" }, h("label", { for: "ttl" }, "Navn"), Object.assign(titleIn, { id: "ttl" })) : null,
+      h("div", { class: "row" },
+        mine ? h("button", { class: "primary", onclick: save }, pr.saved ? "Gem igen" : "Gem sangen") : null,
+        dl("mp3", "Hent som mp3"), dl("wav", "Hent som wav"), h("a", { class: "btn", href: `/api/projects/${pid}/export.zip` }, "Hent alt (zip)")),
+      mine ? h("div", { class: "row" }, h("a", { class: "btn", href: "#/record/" + pr.song_id }, "Syng den igen"), h("button", { class: "danger", onclick: del }, "Slet sangen")) : null,
+      mine && S.admin ? voksen() : null,
+    );
+  }
+  function voksen() {
+    const sl = (label, key, min, max, step, val, fmt) => {
+      const out = h("span", { class: "muted", text: fmt(val) });
+      const inp = h("input", { type: "range", min, max, step, value: val, "aria-label": label, oninput: () => { out.textContent = fmt(+inp.value); adv[key] = +inp.value; } });
+      return h("div", { class: "field" }, h("label", {}, label + " ", out), inp);
+    };
+    const ov = pr.overrides || {};
+    const cur = S.cfg.presets.find((p) => p.id === preset) || {};
+    return h("details", {}, h("summary", {}, "Finjustering (voksen)"),
+      sl("Styrke (hvor hårdt tonen rettes)", "strength", 0, 1, 0.05, ov.strength ?? cur.strength ?? 0.8, (v) => Math.round(v * 100) + " %"),
+      sl("Hastighed (0 = hård robotstemme)", "tau", 0, 300, 5, ov.tau_ms ?? cur.tau_ms ?? 40, (v) => v + " ms"),
+      sl("Rum (efterklang)", "wet", 0, 0.6, 0.02, ov.reverb_wet ?? cur.reverb_wet ?? 0.15, (v) => Math.round(v * 100) + " %"),
+      h("button", { onclick: run }, "Lav stemmen igen"));
+  }
+  async function save() {
+    const fd = new FormData(); fd.append("title", titleIn.value);
+    try { pr = await api(`/projects/${pid}/save`, { method: "POST", body: fd }); toast("Sangen er gemt"); drawResult(); } catch (e) { toast(e.message, true); }
+  }
+  async function del() {
+    if (!(await confirmBox("Vil du slette sangen for altid? Det kan ikke fortrydes."))) return;
+    try { await api("/projects/" + pid, { method: "DELETE" }); toast("Sangen er slettet"); location.hash = "#/mine/play"; } catch (e) { toast(e.message, true); }
+  }
+  setPage(back("#/mine/play", "Mine sange"), h("p", { class: "eyebrow" }, pr.owner_name + " · " + pr.song_title), h("h1", { text: pr.title }),
+    mine ? h("h2", { text: "Vælg en stemme" }) : null, mine ? fxBox : null, bar, barTxt, res);
+  drawFx(); drawResult();
+  if (mine && !pr.render && pr.takes.length) run();
+});
+
+/* ---------- admin ---------- */
+route(/^\/admin(?:\/(\w+))?$/, async (tab) => {
+  await loadConfig();
+  if (!S.admin) return adminLogin();
+  tab = tab || "overblik";
+  const tabs = [["overblik", "Overblik"], ["sange", "Sange"], ["profiler", "Profiler"], ["mikrofon", "Mikrofon"], ["log", "Log"], ["konto", "Konto"]];
+  const body = h("div");
+  setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Voksen"), h("h1", { text: "Styring" }),
+    h("div", { class: "tabs", role: "tablist" }, tabs.map(([k, t]) => h("button", { role: "tab", class: k === tab ? "on" : "", onclick: () => (location.hash = "#/admin/" + k) }, t))), body);
+  const fn = { overblik: adminOverview, sange: adminSongs, profiler: adminProfiles, mikrofon: adminMic, log: adminLog, konto: adminAccount }[tab] || adminOverview;
+  await fn(body);
+});
+
+function adminLogin() {
+  const u = h("input", { type: "text", autocomplete: "username", id: "u", value: LS.get("adminUser", "") }), p = h("input", { type: "password", autocomplete: "current-password", id: "p" });
+  const msg = h("p", { class: "warn hint", hidden: true });
+  async function go(e) {
+    e.preventDefault(); msg.hidden = true;
+    try { await api("/admin/login", { method: "POST", json: { username: u.value, password: p.value } }); LS.set("adminUser", u.value); S.cfg = null; await loadConfig(); router(); }
+    catch (er) { msg.textContent = er.message; msg.hidden = false; }
+  }
+  setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Voksen"), h("h1", { text: "Log ind" }),
+    h("form", { style: "max-width:380px", onsubmit: go }, h("div", { class: "field" }, h("label", { for: "u" }, "Brugernavn"), u), h("div", { class: "field" }, h("label", { for: "p" }, "Adgangskode"), p), msg, h("button", { class: "primary", type: "submit" }, "Log ind")));
+}
+
+async function adminOverview(body) {
+  const d = await api("/admin/health");
+  const gb = (b) => (b / 1e9).toFixed(1) + " GB";
+  const rows = [
+    ["Version", d.version], ["Kørt i", Math.round(d.uptime_s / 3600) + " timer"], ["Ledig plads", `${gb(d.disk.free)} af ${gb(d.disk.total)}`],
+    ["Sange", d.counts.songs], ["Profiler", d.counts.profiles], ["Optagelser", d.counts.projects], ["ffmpeg", d.ffmpeg || "mangler"],
+    ["Seneste backup", d.backup ? `${fmtDate(d.backup.at)} (${d.backup.age_hours} timer siden, ${fmtSize(d.backup.size)})` : "Ingen backup endnu"],
+    ["Filer i importmappen", d.import_dir_files],
+  ];
+  const old = d.backup && d.backup.age_hours > 36;
+  body.replaceChildren(h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("b", { text: k }), h("span", { text: String(v) })])),
+    !d.backup || old ? h("p", { class: "hint warn", style: "margin-top:20px" }, d.backup ? "Seneste backup er mere end 36 timer gammel. Tjek backup-tjenesten." : "Der er ikke taget en backup endnu. Den første tages om natten.") : null);
+}
+
+async function adminSongs(body) {
+  const q = h("input", { type: "search", placeholder: "Søg i alle sange" });
+  const list = h("div", { class: "stack" });
+  const prog = h("p", { class: "muted" });
+  const fileIn = h("input", { type: "file", multiple: true, accept: ".mp4,.m4v,.mkv,.webm,.mov,.mp3,.m4a,.wav,.flac,.ogg,.aac", hidden: true });
+  fileIn.addEventListener("change", async () => {
+    const fs = [...fileIn.files]; let ok = 0;
+    for (let i = 0; i < fs.length; i++) {
+      prog.textContent = `Henter ${i + 1} af ${fs.length}: ${fs[i].name}`;
+      const fd = new FormData(); fd.append("file", fs[i]);
+      try { await api("/admin/songs", { method: "POST", body: fd }); ok++; } catch (e) { toast(fs[i].name + ": " + e.message, true); }
+    }
+    prog.textContent = `${ok} af ${fs.length} sange er lagt ind.`; fileIn.value = ""; load();
+  });
+  const scan = h("button", {}, "Hent fra importmappen");
+  scan.addEventListener("click", async () => {
+    scan.disabled = true; prog.textContent = "Kigger i importmappen";
+    try {
+      const j = await api("/admin/import/scan", { method: "POST" });
+      const r = await pollJob(j.id, (s) => (prog.textContent = s.message || "Henter"));
+      prog.textContent = `Fundet ${r.found} filer, ${r.added} nye, ${r.skipped} var hentet før` + (r.errors.length ? `, ${r.errors.length} fejlede: ${r.errors.map((e) => e.file).join(", ")}` : "");
+    } catch (e) { toast(e.message, true); }
+    scan.disabled = false; load();
+  });
+  async function load() {
+    const r = await api("/admin/songs?q=" + encodeURIComponent(q.value));
+    list.replaceChildren(h("p", { class: "muted", text: r.songs.length + " sange" }), ...r.songs.map(songEditor));
+  }
+  function songEditor(s) {
+    const t = h("input", { type: "text", value: s.title, "aria-label": "Titel" }), a = h("input", { type: "text", value: s.artist, "aria-label": "Kunstner" });
+    const tonic = h("select", { "aria-label": "Grundtone" }, S.cfg.note_names.map((n, i) => h("option", { value: i, selected: s.key.tonic === i }, n)));
+    const mode = h("select", { "aria-label": "Dur eller mol" }, [["major", "dur"], ["minor", "mol"], ["chromatic", "alle toner"]].map(([v, l]) => h("option", { value: v, selected: s.key.mode === v }, l)));
+    const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(e.message, true); } };
+    return h("details", {}, h("summary", {}, `${s.artist ? s.artist + " – " : ""}${s.title}  (${fmtTime(s.duration)}, ${s.key.label}${s.demo ? ", øvesang" : ""})`),
+      h("div", { class: "stack", style: "padding-top:14px" },
+        h("div", { class: "field" }, h("label", {}, "Titel"), t), h("div", { class: "field" }, h("label", {}, "Kunstner"), a),
+        h("div", { class: "row" }, h("div", {}, h("label", {}, "Toneart"), tonic), h("div", {}, h("label", {}, "Dur / mol"), mode)),
+        h("p", { class: "muted", text: `Fil: ${s.file} · ${fmtSize(s.size)} · bruges af ${s.uses} optagelser` }),
+        h("div", { class: "row" },
+          h("button", { class: "primary", onclick: () => act(() => api("/admin/songs/" + s.id, { method: "PATCH", json: { title: t.value, artist: a.value, tonic: +tonic.value, mode: mode.value } }), "Gemt. Filen er omdøbt.") }, "Gem"),
+          h("button", { onclick: () => act(() => api(`/admin/songs/${s.id}/detect-key`, { method: "POST" }), "Toneart gættet igen") }, "Gæt toneart igen"),
+          h("a", { class: "btn", href: `/#/sing/${s.id}` }, "Prøv sangen"),
+          h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet “${s.title}” fra studiet? Originalfilen andre steder røres ikke.`)) act(() => api("/admin/songs/" + s.id, { method: "DELETE" }), "Sangen er slettet"); } }, "Slet"))));
+  }
+  let tm; q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(load, 200); });
+  body.replaceChildren(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => fileIn.click() }, "Læg sange ind"), scan, fileIn), prog,
+    h("div", { class: "hint", style: "margin:14px 0" }, "Videofiler (mp4) med tekst kan lægges direkte ind. Lyden bruges som musik, og videoen vises, når der synges."), q, list);
+  await load();
+}
+
+async function adminProfiles(body) {
+  const name = h("input", { type: "text", maxlength: "24", placeholder: "Navn", "aria-label": "Navn" });
+  const color = h("select", { "aria-label": "Farve" }, S.cfg.colors.map((c) => h("option", { value: c }, c)));
+  const list = h("div", { class: "list" });
+  async function reload() { await loadConfig(); draw(); }
+  function draw() {
+    list.replaceChildren(...S.cfg.profiles.map((p) => h("div", { class: "item" }, dot(p.color), h("div", { class: "t" }, h("b", { text: p.name })),
+      h("button", { onclick: async () => { const n = prompt("Nyt navn", p.name); if (n) { try { await api("/admin/profiles/" + p.id, { method: "PATCH", json: { name: n, color: p.color } }); reload(); } catch (e) { toast(e.message, true); } } } }, "Omdøb"),
+      h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet profilen ${p.name}?`)) try { await api("/admin/profiles/" + p.id, { method: "DELETE" }); reload(); } catch (e) { toast(e.message, true); } } }, "Slet"))));
+    if (!S.cfg.profiles.length) list.append(h("p", { class: "muted", style: "padding:16px 8px" }, "Ingen profiler endnu."));
+  }
+  body.replaceChildren(h("div", { class: "row" }, h("div", { style: "flex:1;min-width:180px" }, name), h("div", {}, color),
+    h("button", { class: "primary", onclick: async () => { if (!name.value.trim()) return; try { await api("/admin/profiles", { method: "POST", json: { name: name.value, color: color.value } }); name.value = ""; reload(); } catch (e) { toast(e.message, true); } } }, "Opret profil")),
+    h("p", { class: "muted" }, "Børnene vælger sig selv uden kode. Alle kan høre alle sange, men kun ejeren og en voksen kan slette."), list);
+  draw();
+}
+
+async function adminMic(body) {
+  const sel1 = h("select", { "aria-label": "Mikrofon" }), sel2 = h("select", { "aria-label": "Mikrofon 2" });
+  const duet = h("input", { type: "checkbox", id: "duet", checked: LS.get("duet", false) });
+  const adjust = h("input", { type: "range", min: -200, max: 500, step: 5, value: mic.adjust, "aria-label": "Justering" });
+  const adjOut = h("b", { text: mic.adjust + " ms" });
+  const meterBar = h("i"); const msg = h("p", { class: "muted" });
+  let test = null;
+  onLeave(() => test && test.abort());
+  async function fill() {
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch (e) { msg.textContent = "Browseren må ikke bruge mikrofonen endnu. Tryk Tillad."; }
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications");
+    const opts = (cur) => [h("option", { value: "" }, "Standard i Windows"), ...devs.map((d) => h("option", { value: d.deviceId, selected: d.deviceId === cur }, d.label || "Mikrofon"))];
+    sel1.replaceChildren(...opts(mic.id)); sel2.replaceChildren(...opts(mic.id2));
+  }
+  sel1.addEventListener("change", () => { LS.set("micId", sel1.value); startTest(); });
+  sel2.addEventListener("change", () => LS.set("micId2", sel2.value));
+  duet.addEventListener("change", () => LS.set("duet", duet.checked));
+  adjust.addEventListener("input", () => { adjOut.textContent = adjust.value + " ms"; LS.set("latAdjust", +adjust.value); });
+  async function startTest() {
+    if (test) { test.abort(); test = null; }
+    try { test = await new Capture(mic.id).open(); test.onlevel = (l) => { meterBar.style.width = Math.min(100, l * 130) + "%"; meterBar.className = l > 0.95 ? "hot" : ""; }; msg.textContent = "Siger du noget, skal søjlen bevæge sig. " + (test.label || ""); }
+    catch (e) { msg.textContent = "Mikrofonen kunne ikke åbnes: " + e.message; }
+  }
+  body.replaceChildren(
+    h("p", { class: "hint" }, "Indstillingerne gælder kun denne computer og denne browser. Bluetooth-headset virker, men giver dårligere lyd og mere forsinkelse. Kabel er bedst."),
+    h("div", { class: "field", style: "margin-top:18px" }, h("label", {}, "Mikrofon"), sel1), h("div", { class: "meter" }, meterBar), msg,
+    h("div", { class: "field" }, h("label", { for: "duet" }, h("input", { type: "checkbox", id: "x", hidden: true }), "To mikrofoner (duet, to spor)"), duet),
+    h("div", { class: "field" }, h("label", {}, "Mikrofon 2"), sel2),
+    h("div", { class: "field" }, h("label", {}, "Synk-justering: ", adjOut), adjust,
+      h("p", { class: "muted" }, "Hvis stemmen kommer for sent i forhold til musikken, så skru op. Kommer den for tidligt, så skru ned. Optag en kort prøve, lyt og ret.")));
+  await fill(); await startTest();
+}
+
+async function adminLog(body) {
+  const r = await api("/admin/log");
+  body.replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, ["Tid", "Hvem", "Hvad", "Emne", "IP"].map((t) => h("th", { text: t })))),
+    h("tbody", {}, r.log.map((l) => h("tr", {}, h("td", { text: fmtDate(l.t) }), h("td", { text: l.who }), h("td", { text: l.what }), h("td", { text: l.target || "" }), h("td", { text: l.ip || "" }))))));
+}
+
+async function adminAccount(body) {
+  const o = h("input", { type: "password", autocomplete: "current-password", id: "o" }), n = h("input", { type: "password", autocomplete: "new-password", id: "n" });
+  body.replaceChildren(h("div", { style: "max-width:380px" }, h("div", { class: "field" }, h("label", { for: "o" }, "Nuværende adgangskode"), o), h("div", { class: "field" }, h("label", { for: "n" }, "Ny adgangskode (mindst 8 tegn)"), n),
+    h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => { try { await api("/admin/password", { method: "POST", json: { old: o.value, new: n.value } }); toast("Adgangskoden er ændret"); o.value = n.value = ""; } catch (e) { toast(e.message, true); } } }, "Skift adgangskode"),
+      h("button", { onclick: async () => { await api("/admin/logout", { method: "POST" }); S.cfg = null; location.hash = "#/home"; await loadConfig(); renderTop(); } }, "Log ud"))));
+}
+
+/* ---------- ruter for syng med / optag med id (efter alle andre) ---------- */
+route(/^\/hjem$/, async () => (location.hash = "#/home"));
+router();

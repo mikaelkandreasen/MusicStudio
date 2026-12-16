@@ -1,0 +1,173 @@
+import time
+from conftest import H
+
+
+def upload_song(c, path, **form):
+    with open(path, "rb") as f:
+        return c.post("/api/admin/songs", files={"file": (path.name, f)}, data=form)
+
+
+def wait_job(c, job, timeout=180):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        j = c.get(f"/api/jobs/{job['id']}").json()
+        if j["status"] in ("done", "error"):
+            return j
+        time.sleep(0.3)
+    raise AssertionError("job timeout")
+
+
+def test_health_and_config(client):
+    assert client.get("/api/health").json()["ok"] is True
+    cfg = client.get("/api/config").json()
+    assert {p["id"] for p in cfg["presets"]} == {"none", "natural", "pop", "robot", "tpain", "alien"}
+    assert cfg["admin"] is False
+
+
+def test_demo_song_created(client):
+    songs = client.get("/api/songs").json()["songs"]
+    assert any(s["demo"] for s in songs)
+
+
+def test_security_headers_and_csrf(client):
+    r = client.get("/api/health")
+    assert r.headers["x-frame-options"] == "DENY" and "noindex" in r.headers["x-robots-tag"]
+    bad = client.post("/api/admin/login", json={"username": "a", "password": "b"}, headers={"X-Studio": ""})
+    assert bad.status_code == 403
+    bad = client.post("/api/admin/login", json={"username": "a", "password": "b"}, headers={"Origin": "http://evil.example"})
+    assert bad.status_code == 403
+
+
+def test_login_wrong_and_ratelimit(client):
+    for _ in range(5):
+        assert client.post("/api/admin/login", json={"username": "admin", "password": "forkert"}).status_code == 401
+    r = client.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+    assert r.status_code == 429
+
+
+def test_admin_required(client):
+    assert client.post("/api/admin/profiles", json={"name": "Emma"}).status_code == 401
+    assert client.get("/api/admin/health").status_code == 401
+    assert client.delete("/api/admin/songs/x").status_code == 401
+
+
+def test_profiles_and_password_change(admin):
+    p = admin.post("/api/admin/profiles", json={"name": "Emma"}).json()
+    assert p["name"] == "Emma"
+    assert [x["name"] for x in admin.get("/api/config").json()["profiles"]] == ["Emma"]
+    assert admin.post("/api/admin/password", json={"old": "forkert", "new": "nyt-kodeord-123"}).status_code == 400
+    assert admin.post("/api/admin/password", json={"old": "hemmeligt-kodeord", "new": "change-me"}).status_code == 400
+    assert admin.post("/api/admin/password", json={"old": "hemmeligt-kodeord", "new": "nyt-kodeord-123"}).status_code == 200
+    admin.post("/api/admin/logout")
+    assert admin.post("/api/admin/login", json={"username": "admin", "password": "nyt-kodeord-123"}).status_code == 200
+
+
+def test_song_import_rename_search(admin, media, cfg):
+    s = upload_song(admin, media / "Test Artist - Jeg elsker København.wav").json()
+    assert s["title"] == "Jeg elsker København" and s["artist"] == "Test Artist"
+    assert s["key"]["label"] == "C dur"
+    v = upload_song(admin, media / "Video Sang.mp4").json()
+    assert v["has_video"] is True
+    # søgning: accentforladende og flere ord
+    assert [x["id"] for x in admin.get("/api/songs", params={"q": "kobenhavn"}).json()["songs"]] == [s["id"]]
+    assert [x["id"] for x in admin.get("/api/songs", params={"q": "ELSKER artist"}).json()["songs"]] == [s["id"]]
+    assert admin.get("/api/songs", params={"letter": "V"}).json()["songs"][0]["id"] == v["id"]
+    # omdøb: filen på disken følger med
+    r = admin.patch(f"/api/admin/songs/{s['id']}", json={"title": "Min nye titel", "artist": "Ny Artist", "tonic": 9, "mode": "minor"})
+    assert r.status_code == 200
+    d = cfg.samples / s["id"]
+    assert (d / "Ny Artist - Min nye titel.wav").exists()
+    assert not (d / "Test Artist - Jeg elsker København.wav").exists()
+    assert r.json()["key"]["label"] == "A mol"
+    # medie med Range
+    rr = admin.get(f"/api/songs/{v['id']}/media", headers={"Range": "bytes=0-99"})
+    assert rr.status_code == 206 and len(rr.content) == 100
+    assert admin.post("/api/admin/songs", files={"file": ("ond.exe", b"MZ")}).status_code == 400
+    assert admin.post("/api/admin/songs", files={"file": ("tom.mp3", b"ikke lyd")}).status_code == 400
+
+
+def test_import_folder_scan(admin, media, cfg):
+    import shutil
+    shutil.copy(media / "Video Sang.mp4", cfg.import_dir / "Band - Fra mappen.mp4")
+    (cfg.import_dir / "tekst.txt").write_text("ignoreres")
+    j = wait_job(admin, admin.post("/api/admin/import/scan").json())
+    assert j["status"] == "done" and j["result"]["added"] == 1
+    assert (cfg.import_dir / "Band - Fra mappen.mp4").exists()  # original røres ikke
+    j2 = wait_job(admin, admin.post("/api/admin/import/scan").json())
+    assert j2["result"]["added"] == 0
+
+
+def test_full_flow_record_render_export_permissions(admin, media, cfg):
+    emma = admin.post("/api/admin/profiles", json={"name": "Emma"}).json()
+    ida = admin.post("/api/admin/profiles", json={"name": "Ida"}).json()
+    song = admin.get("/api/songs").json()["songs"][0]
+    admin.post("/api/admin/logout")
+    # uden profil kan man ikke lave en sang
+    assert admin.post("/api/projects", json={"song_id": song["id"]}).status_code == 400
+    pr = admin.post("/api/projects", json={"song_id": song["id"]}, headers={**H, "X-Profile": emma["id"]}).json()
+    pid = pr["id"]
+    with open(media / "take.wav", "rb") as f:
+        t = admin.post(f"/api/projects/{pid}/takes", files={"file": ("take.wav", f)}, data={"pre_roll_ms": "100", "latency_ms": "100", "mic": "Test"}, headers={**H, "X-Profile": emma["id"]})
+    assert t.status_code == 200, t.text
+    # Ida må ikke røre Emmas sang
+    ida_h = {**H, "X-Profile": ida["id"]}
+    assert admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=ida_h).status_code == 403
+    assert admin.delete(f"/api/projects/{pid}", headers=ida_h).status_code == 403
+    # ...men må gerne se og lytte
+    assert admin.get(f"/api/projects/{pid}").status_code == 200
+    emma_h = {**H, "X-Profile": emma["id"]}
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=emma_h).json())
+    assert j["status"] == "done", j
+    import soundfile as sf, io
+    w = admin.get(f"/api/projects/{pid}/mix.wav")
+    data, sr = sf.read(io.BytesIO(w.content))
+    assert sr == 44100 and data.shape[1] == 2 and abs(len(data) / sr - song["duration"]) < 1.0
+    assert admin.get(f"/api/projects/{pid}/mix.mp3").headers["content-type"] == "audio/mpeg"
+    # ny stemme genbruger cache for samme indstilling (hurtigt) og ændrer status
+    t0 = time.time()
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=emma_h).json())
+    assert j["status"] == "done" and time.time() - t0 < 6
+    saved = admin.post(f"/api/projects/{pid}/save", data={"title": "Emmas sang"}, headers=emma_h).json()
+    assert saved["saved"] and saved["title"] == "Emmas sang" and saved["status"] == "ready"
+    exp = cfg.exports / "Emma" / "Emmas sang"
+    assert (exp / "Færdig sang.wav").exists() and (exp / "Færdig sang.mp3").exists() and (exp / "Stemme 1 (rå).wav").exists() and (exp / "Stemme 1 (med effekt).wav").exists()
+    z = admin.get(f"/api/projects/{pid}/export.zip")
+    assert z.status_code == 200 and z.content[:2] == b"PK"
+    # sange der bruges kan ikke slettes
+    admin.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+    assert admin.delete(f"/api/admin/songs/{song['id']}").status_code == 409
+    assert admin.delete(f"/api/admin/profiles/{emma['id']}").status_code == 409
+    assert admin.delete(f"/api/projects/{pid}").status_code == 200  # admin må
+    assert admin.delete(f"/api/admin/profiles/{emma['id']}").status_code == 200
+
+
+def test_health_admin_and_log(admin):
+    h = admin.get("/api/admin/health").json()
+    assert h["disk"]["free"] > 0 and h["ffmpeg"] and h["counts"]["songs"] >= 1
+    log = admin.get("/api/admin/log").json()["log"]
+    assert log and "ip" in log[0] and "password" not in str(log)
+
+
+def test_take_offset_alignment(admin, cfg):
+    """En stemme optaget med 300 ms forsinkelse skal ligge på samme sted som musikken efter rendering."""
+    import numpy as np, soundfile as sf, io
+    from studio import audio
+    from synth import voice
+    p = admin.post("/api/admin/profiles", json={"name": "Test"}).json()
+    song = [s for s in admin.get("/api/songs").json()["songs"] if s["demo"]][0]
+    H2 = {**H, "X-Profile": p["id"]}
+    pid = admin.post("/api/projects", json={"song_id": song["id"]}, headers=H2).json()["id"]
+    fs = 48000
+    y = voice([60, 62, 64, 65], 1.0, fs, detune_cents=[0, 0, 0, 0], vib_cents=0)
+    lag_ms = 300
+    take = np.concatenate([np.zeros(int(fs * lag_ms / 1000), np.float32), y])
+    buf = io.BytesIO(); sf.write(buf, take, fs, format="WAV", subtype="PCM_16"); buf.seek(0)
+    r = admin.post(f"/api/projects/{pid}/takes", files={"file": ("t.wav", buf)}, data={"pre_roll_ms": "200", "latency_ms": "100"}, headers=H2)
+    assert r.status_code == 200
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "none"}, headers=H2).json())
+    assert j["status"] == "done", j
+    fx = sorted((cfg.recordings / pid / "fx").glob("*.wav"))[0]
+    out, sr = sf.read(str(fx))
+    out = out if out.ndim == 1 else out.mean(1)
+    onset = int(np.argmax(np.abs(out) > 0.02 * np.max(np.abs(out))))
+    assert onset / sr * 1000 < 60, f"stemmen starter {onset / sr * 1000:.0f} ms inde, burde starte næsten straks"

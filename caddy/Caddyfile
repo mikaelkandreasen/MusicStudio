@@ -1,0 +1,12 @@
+{$DOMAIN} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	request_body {
+		max_size 2GB
+	}
+	reverse_proxy app:8000 {
+		flush_interval -1
+	}
+}

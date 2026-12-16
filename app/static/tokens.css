@@ -1,0 +1,89 @@
+/* SAEM design tokens (lys og mørk tilstand) – kilde: SAEM_Brandguide, hjemmesiden og Samkørsel.
+   © 2026 Mikael Kældsø Andreasen / SAEM. Alle rettigheder forbeholdes – se LICENSE-DESIGN.md. Fonte: SIL OFL 1.1.
+   Brug: <script src="theme.js"></script> i <head> (før CSS tegnes), derefter denne fil. */
+@font-face{font-family:"SAEM Normal";src:url("fonts/SAEM-Normal-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"SAEM Normal";src:url("fonts/SAEM-Normal-Italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"SAEM Normal";src:url("fonts/SAEM-Normal-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"SAEM Normal";src:url("fonts/SAEM-Normal-BoldItalic.woff2") format("woff2");font-weight:700;font-style:italic;font-display:swap}
+@font-face{font-family:"SAEM Hand";src:url("fonts/SAEM-Hand.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+
+/* ---------- 1. Brandfarver (officielle, ens i begge tilstande) ---------- */
+:root{
+  --saem-navy:#0B1F3A; --saem-gold:#C9A66B; --saem-gold-dark:#8A6A2F;
+  --saem-stone:#F7F6F2; --saem-sand:#EDEBE3; --saem-slate:#33445E;
+  --saem-muted:#5A6B85; --saem-line:#CFCBBD;
+
+  /* Afledte toner til navy-flader (fra hjemmesiden) */
+  --saem-on-navy-line:#243A5C; --saem-on-navy-text:#C5D0E0; --saem-on-navy-muted:#9FB0C8;
+  --saem-on-navy-nav:#D6DEEA;  --saem-on-navy-outline:#6C84A8;
+
+  /* Udvidelser til apps (ikke i brandguiden): status og mørke flader */
+  --saem-danger:#9B2C2C; --saem-danger-soft:#F8E6DA; --saem-success:#2F6B4F;
+  --saem-dark-card:#122B4D; --saem-dark-soft:#1A3459; --saem-dark-side:#0E2645;
+  --saem-dark-head:#081729; --saem-dark-line:#2C4467;
+  --saem-dark-warn:#F2A877; --saem-dark-warn-soft:#3F2A22; --saem-dark-success:#8CC9A8;
+
+  /* Typografi og form */
+  --font-display:"SAEM Normal",Georgia,"Times New Roman",serif;
+  --font-hand:"SAEM Hand",Georgia,serif;
+  --font-body:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --radius:2px; --maxw:1240px; --pad-x:40px; --section-y:104px;
+}
+
+/* ---------- 2. Semantiske tokens: LYS tilstand (standard) ---------- */
+:root{
+  --bg:var(--saem-stone);          /* sidebaggrund */
+  --surface:#fff;                  /* felter, kort, paneler */
+  --band:var(--saem-sand);         /* sekundær flade/sektionsbånd */
+  --soft:var(--saem-sand);         /* diskret fremhævning */
+  --side:var(--saem-sand);         /* sidebar */
+  --ink:var(--saem-navy);          /* overskrifter, stærk tekst */
+  --text:var(--saem-slate);        /* brødtekst */
+  --muted:var(--saem-muted);       /* etiketter */
+  --line:var(--saem-line);         /* tynde linjer */
+  --rule:var(--saem-navy);         /* kraftig linje (liste-top, tags) */
+  --accent:var(--saem-gold-dark);  /* accent-TEKST og links */
+  --btn:var(--saem-navy); --btn-ink:#fff;
+  --head:var(--saem-navy); --head-ink:var(--saem-stone);   /* sidehoved er navy i begge tilstande */
+  --warn:var(--saem-danger); --warn-soft:var(--saem-danger-soft); --ok:var(--saem-success);
+  color-scheme:light;
+}
+/* ---------- 3. MØRK tilstand: navy-baserede flader, aldrig sort ---------- */
+:root[data-theme=dark]{
+  --bg:var(--saem-navy); --surface:var(--saem-dark-card); --band:var(--saem-dark-side); --soft:var(--saem-dark-soft);
+  --side:var(--saem-dark-side); --ink:var(--saem-stone); --text:var(--saem-on-navy-text); --muted:var(--saem-on-navy-muted);
+  --line:var(--saem-dark-line); --rule:var(--saem-on-navy-muted); --accent:var(--saem-gold);
+  --btn:var(--saem-gold); --btn-ink:var(--saem-navy); --head:var(--saem-dark-head); --head-ink:var(--saem-stone);
+  --warn:var(--saem-dark-warn); --warn-soft:var(--saem-dark-warn-soft); --ok:var(--saem-dark-success);
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]){
+    --bg:var(--saem-navy); --surface:var(--saem-dark-card); --band:var(--saem-dark-side); --soft:var(--saem-dark-soft);
+    --side:var(--saem-dark-side); --ink:var(--saem-stone); --text:var(--saem-on-navy-text); --muted:var(--saem-on-navy-muted);
+    --line:var(--saem-dark-line); --rule:var(--saem-on-navy-muted); --accent:var(--saem-gold);
+    --btn:var(--saem-gold); --btn-ink:var(--saem-navy); --head:var(--saem-dark-head); --head-ink:var(--saem-stone);
+    --warn:var(--saem-dark-warn); --warn-soft:var(--saem-dark-warn-soft); --ok:var(--saem-dark-success);
+    color-scheme:dark;
+  }
+}
+
+/* ---------- 4. Logo og ikoner følger tilstanden ----------
+   Brug begge varianter og lad CSS vise den rigtige:
+   <img class="on-light" src="logo/SAEM_logo_primary.svg"><img class="on-dark" src="logo/SAEM_logo_reverse.svg">
+   <img class="on-light" src="icons/lys/ikon_budget.svg"><img class="on-dark" src="icons/moerk/ikon_budget.svg"> */
+/* Skjuler kun den variant, der ikke passer; den aktive beholder sin egen display (block/inline). */
+:root[data-theme=light] .on-dark{display:none!important}
+:root[data-theme=dark] .on-light{display:none!important}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) .on-dark{display:none!important}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .on-light{display:none!important}}
+
+/* ---------- 5. Basis ---------- */
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);line-height:1.65;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{font-family:var(--font-display);font-weight:500;color:var(--ink)}
+strong{color:var(--ink)}
+a{color:var(--accent)} a:hover{color:var(--ink)}
+:focus-visible{outline:3px solid var(--saem-gold);outline-offset:3px}
+img,svg{max-width:100%}

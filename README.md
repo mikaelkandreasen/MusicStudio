@@ -1,0 +1,43 @@
+# Familiens musikstudie
+
+Selvhostet musikstudie i browseren til familien: syng til en karaokesang, vælg en stemmeeffekt (Auto-Tune m.m.) bagefter, gem og hent resultatet. Kører på egen server i Docker. Ingen reklamer, ingen sociale funktioner, ingen skyafhængighed (kun Cloudflare til certifikat).
+
+Version: se `VERSION`. Kode: MIT (`LICENSE`). Designfilerne: `LICENSE-DESIGN.md`.
+
+## Hvad er hvad
+| Del | Opgave |
+|---|---|
+| `app` | FastAPI-server og brugerflade (dansk, SAEM-design). Pitch-rettelse med WORLD-vocoder, effekter og eksport med ffmpeg. |
+| `caddy` | HTTPS på port 443. Certifikat via Cloudflare DNS-01, så serveren ikke skal være åben mod internettet. |
+| `backup` | Nattelig tar.gz i `data/backups` (7 stk.), valgfrit videre til Jottacloud via rclone. |
+
+Data ligger på værten i `DATA_DIR` (standard `/srv/music-studio`): `state`, `samples`, `projects`, `recordings`, `exports`, `backups`, `import`.
+
+## Opsætning (første gang)
+1. **DNS lokalt:** I AdGuard Home (nuc14), Filters, DNS rewrites: `studio.saem.dk` peger på `192.168.1.235`. Ingen offentlig DNS-post er nødvendig.
+2. **Cloudflare-token:** Cloudflare, My Profile, API Tokens, Create Token, skabelonen "Edit zone DNS", Zone Resources: kun `saem.dk`. Kopiér tokenet direkte ind i Dockhand (se 4). Del det aldrig i en chat.
+3. **GitHub:** Pak zip-filen ud oven i din lokale repo-mappe (så `.git` følger med), åbn GitHub Desktop, tryk Commit to main, og Push origin. Repoet bør være privat.
+4. **Dockhand:** Opret en stack fra Git med dette repo og `docker-compose.yml`. Miljøvariabler:
+   - `CLOUDFLARE_API_TOKEN` (hemmelig)
+   - `ADMIN_PASSWORD` (mindst 8 tegn, ikke "change-me")
+   - valgfrit: `ADMIN_USER`, `DOMAIN`, `DATA_DIR`, `STUDIO_SUBNET`, `BACKUP_REMOTE`
+   Deploy. Første bygning tager nogle minutter (pyworld og Caddy bygges).
+5. Åbn `https://studio.saem.dk` på Windows-pc'en. Certifikatet hentes ved første opstart og kan tage et minut. Se `docker logs` for caddy, hvis det ikke lykkes.
+6. Gå til Voksen, log ind, og opret profiler. Læg sange ind under Sange, enten ved at vælge filerne eller ved at kopiere dem til `DATA_DIR/import` og trykke "Hent fra importmappen". Originalerne røres ikke.
+7. Under Voksen, Mikrofon: vælg den rigtige mikrofon.
+
+Fra andre steder: brug Tailscale til hjemmenetværket. Lyd går aldrig gennem Cloudflare.
+
+## Jottacloud-backup (valgfri)
+På en pc med rclone: `rclone config`, nyt remote af typen `jottacloud`, log ind med token fra Jottacloud. Kopiér den fil, der oprettes (`rclone.conf`), til serveren, fx `/opt/music-studio/rclone.conf`. Sæt så i Dockhand: `RCLONE_CONF=/opt/music-studio/rclone.conf` og `BACKUP_REMOTE=<remote>:music-studio`. Backuppen er ikke krypteret (bevidst valg). Test gendannelse efter `docs/GENDANNELSE.md`.
+
+## Kør lokalt til udvikling
+```
+cd app
+pip install -r requirements.txt
+STUDIO_DATA=./devdata ADMIN_PASSWORD=et-langt-kodeord COOKIE_SECURE=0 uvicorn studio.asgi:app --port 8099
+```
+Kræver ffmpeg. Test: `pytest tests`. Mikrofon virker kun på `localhost` eller https.
+
+## Sikkerhed kort
+Admin-login med scrypt-hash, begrænsning af loginforsøg, signeret cookie (HttpOnly, Secure, SameSite), header- og oprindelseskontrol på alle ændringer, CSP, `noindex`. Børneprofiler har ingen kode. Auditlog uden persondata (kun profil-id'er). Ingen sletning sker uden bekræftelse, og sange, der bruges af optagelser, kan ikke slettes.

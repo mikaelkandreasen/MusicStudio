@@ -1,0 +1,68 @@
+# Familiens musikstudie. Deploy som stack fra Git i Dockhand.
+# Hemmeligheder (CLOUDFLARE_API_TOKEN, ADMIN_PASSWORD) lægges som miljøvariabler/secrets i Dockhand, aldrig i Git.
+name: music-studio
+
+services:
+  app:
+    build: ./app
+    image: music-studio-app:${VERSION:-0.1.0}
+    restart: unless-stopped
+    environment:
+      STUDIO_DATA: /data
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Sæt ADMIN_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      COOKIE_SECURE: "1"
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
+    volumes:
+      - ${DATA_DIR:-/srv/music-studio}:/data
+    networks: [studio]
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 4g
+    labels:
+      org.opencontainers.image.title: "Familiens musikstudie"
+      org.opencontainers.image.licenses: "MIT AND LicenseRef-SAEM-Design"
+
+  caddy:
+    build: ./caddy
+    image: music-studio-caddy:${VERSION:-0.1.0}
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN:-studio.saem.dk}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?Sæt CLOUDFLARE_API_TOKEN}
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [studio]
+
+  backup:
+    build: ./backup
+    image: music-studio-backup:${VERSION:-0.1.0}
+    restart: unless-stopped
+    environment:
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      BACKUP_ON_START: ${BACKUP_ON_START:-0}
+    volumes:
+      - ${DATA_DIR:-/srv/music-studio}:/data
+      - ${RCLONE_CONF:-./backup/rclone.conf.empty}:/config/rclone.conf:ro
+    networks: [studio]
+
+networks:
+  studio:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${STUDIO_SUBNET:-10.231.77.0/24}
+
+volumes:
+  caddy_data:
+  caddy_config:

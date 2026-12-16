@@ -8,7 +8,7 @@ Version: se `VERSION`. Kode: MIT (`LICENSE`). Designfilerne: `LICENSE-DESIGN.md`
 | Del | Opgave |
 |---|---|
 | `app` | FastAPI-server og brugerflade (dansk, SAEM-design). Pitch-rettelse med WORLD-vocoder, effekter og eksport med ffmpeg. |
-| `caddy` | HTTPS på port 443. Certifikat via Cloudflare DNS-01, så serveren ikke skal være åben mod internettet. |
+| `caddy` | HTTPS på port 443 (færdigbygget image `caddybuilds/caddy-cloudflare`). Certifikat via Cloudflare DNS-01, så serveren ikke skal være åben mod internettet. `caddy/Dockerfile` er en reserve, hvis du selv vil bygge Caddy. |
 | `backup` | Nattelig tar.gz i `data/backups` (7 stk.), valgfrit videre til Jottacloud via rclone. |
 
 Data ligger på værten i `DATA_DIR` (standard `/srv/music-studio`): `state`, `samples`, `projects`, `recordings`, `exports`, `backups`, `import`.
@@ -29,7 +29,7 @@ Data ligger på værten i `DATA_DIR` (standard `/srv/music-studio`): `state`, `s
 Fra andre steder: brug Tailscale til hjemmenetværket. Lyd går aldrig gennem Cloudflare.
 
 ## Automatik på GitHub
-Ved hver push til `main` kører Actions: tests, derefter bygges tre Docker-pakker til GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app`, `-caddy`, `-backup`) med versionen fra `VERSION` og `latest`. Hæver du `VERSION`, oprettes også en udgivelse med zip. Husk at hæve `VERSION` og skrive i `CHANGELOG.md` ved hver ændring. Dockhand kan stadig bygge direkte fra Git som beskrevet ovenfor.
+Ved hver push til `main` kører Actions: tests, derefter bygges to Docker-pakker til GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`) med versionen fra `VERSION` og `latest`. Hæver du `VERSION`, oprettes også en udgivelse med zip. Husk at hæve `VERSION` og skrive i `CHANGELOG.md` ved hver ændring. Dockhand kan stadig bygge direkte fra Git som beskrevet ovenfor.
 
 ## Jottacloud-backup (valgfri)
 På en pc med rclone: `rclone config`, nyt remote af typen `jottacloud`, log ind med token fra Jottacloud. Kopiér den fil, der oprettes (`rclone.conf`), til serveren, fx `/opt/music-studio/rclone.conf`. Sæt så i Dockhand: `RCLONE_CONF=/opt/music-studio/rclone.conf` og `BACKUP_REMOTE=<remote>:music-studio`. Backuppen er ikke krypteret (bevidst valg). Test gendannelse efter `docs/GENDANNELSE.md`.

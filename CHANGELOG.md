@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.1.3 – 16. december 2026
+- Caddy bygges ikke længere på serveren (xcaddy fejlede i Dockhand). Der bruges det færdige image `ghcr.io/caddybuilds/caddy-cloudflare:2`. Pakkebygningen på GitHub omfatter kun app og backup.
+
 ## 0.1.2 – 16. december 2026
 - Rettet: `pyworld` kræver `pkg_resources`, som mangler i nyere setuptools. `setuptools<81` er nu fastsat, så både tests på GitHub og Docker-imaget kan starte.
 

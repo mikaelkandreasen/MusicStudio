@@ -48,8 +48,6 @@ jobs:
         include:
           - name: app
             context: ./app
-          - name: caddy
-            context: ./caddy
           - name: backup
             context: ./backup
     steps:

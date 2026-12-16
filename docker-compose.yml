@@ -5,7 +5,7 @@ name: music-studio
 services:
   app:
     build: ./app
-    image: music-studio-app:${VERSION:-0.1.2}
+    image: music-studio-app:${VERSION:-0.1.3}
     restart: unless-stopped
     environment:
       STUDIO_DATA: /data
@@ -27,8 +27,9 @@ services:
       org.opencontainers.image.licenses: "MIT AND LicenseRef-SAEM-Design"
 
   caddy:
-    build: ./caddy
-    image: music-studio-caddy:${VERSION:-0.1.2}
+    # Færdigbygget Caddy med Cloudflare-DNS-plugin (bygges ikke på serveren).
+    # Egen build som reserve: se caddy/Dockerfile.
+    image: ${CADDY_IMAGE:-ghcr.io/caddybuilds/caddy-cloudflare:2}
     restart: unless-stopped
     depends_on: [app]
     environment:
@@ -44,7 +45,7 @@ services:
 
   backup:
     build: ./backup
-    image: music-studio-backup:${VERSION:-0.1.2}
+    image: music-studio-backup:${VERSION:-0.1.3}
     restart: unless-stopped
     environment:
       BACKUP_HOUR: ${BACKUP_HOUR:-3}

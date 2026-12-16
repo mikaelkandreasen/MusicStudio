@@ -5,7 +5,7 @@ name: music-studio
 services:
   app:
     build: ./app
-    image: music-studio-app:${VERSION:-0.1.0}
+    image: music-studio-app:${VERSION:-0.1.1}
     restart: unless-stopped
     environment:
       STUDIO_DATA: /data
@@ -28,7 +28,7 @@ services:
 
   caddy:
     build: ./caddy
-    image: music-studio-caddy:${VERSION:-0.1.0}
+    image: music-studio-caddy:${VERSION:-0.1.1}
     restart: unless-stopped
     depends_on: [app]
     environment:
@@ -44,7 +44,7 @@ services:
 
   backup:
     build: ./backup
-    image: music-studio-backup:${VERSION:-0.1.0}
+    image: music-studio-backup:${VERSION:-0.1.1}
     restart: unless-stopped
     environment:
       BACKUP_HOUR: ${BACKUP_HOUR:-3}

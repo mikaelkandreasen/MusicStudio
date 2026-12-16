@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.1.1 – 16. december 2026
+- GitHub Actions: tests ved hver push, Docker-pakker (app, caddy, backup) til GitHub Packages og automatisk udgivelse med zip, når `VERSION` er hævet.
+
 ## 0.1.0 – 16. december 2026
 Første version til test med et barn.
 - Børneflow: vælg profil, vælg sang, optag med nedtælling, vælg stemme, lyt, gem, hent.

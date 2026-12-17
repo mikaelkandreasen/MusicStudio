@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.1.4 – 17. december 2026
+- Sikkerhed: backup-containeren bruger nu `rclone/rclone:1.76` (før 1.68). Siden 1.68 er der rettet en lang række sikkerhedsfejl i rclone og i Go, som rclone er bygget med.
+
 ## 0.1.3 – 16. december 2026
 - Caddy bygges ikke længere på serveren (xcaddy fejlede i Dockhand). Der bruges det færdige image `ghcr.io/caddybuilds/caddy-cloudflare:2`. Pakkebygningen på GitHub omfatter kun app og backup.
 

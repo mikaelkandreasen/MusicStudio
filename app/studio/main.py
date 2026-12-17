@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, auth, config, keydetect, music, presets, render, songs
+from . import audio, auth, beats, config, keydetect, music, presets, render, songs
 from .jobs import Jobs
 from .store import PROFILE_COLORS, Store, new_id, now, safe_filename
 
@@ -48,6 +48,10 @@ class SongPatch(BaseModel):
 class ProjectIn(BaseModel):
     song_id: str
     original: str = "med"
+
+
+class BeatIn(BaseModel):
+    bpm: int = Field(default=90, ge=60, le=160)
 
 
 class ProjectPatch(BaseModel):
@@ -187,6 +191,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "preset": pr.get("preset"), "music": pr.get("music", "original"), "overrides": pr.get("overrides", {}), "backing_gain": pr.get("backing_gain", 0.8), "vocal_gain": pr.get("vocal_gain", 1.0),
             "takes": [{k: t[k] for k in ("id", "track", "label", "created", "duration", "kept", "mic")} for t in pr.get("takes", [])],
             "status": status_of(pr), "render": ({"preset": rd["preset"], "at": rd["at"]} if rd else None),
+            "beat": ({k: v for k, v in pr["beat"].items() if k != "prog"} | {"options": [{k: v for k, v in o.items() if k != "prog"} for o in pr["beat"].get("options", [])]} if pr.get("beat") else None),
         }
 
     # ------------------------------------------------------------------ åbne endpoints
@@ -497,6 +502,125 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "original": "daempet" if body.original == "daempet" else "med", "preset": presets.DEFAULT_PRESET, "overrides": {}, "backing_gain": 0.8, "vocal_gain": 1.0, "takes": [], "render": None,
         }
         store.save_project(pr)
+        return project_view(pr)
+
+
+    # ------------------------------------------------------------------ beat til en stemme
+    def beat_dir(pid: str) -> Path:
+        d = store.rec_dir(pid) / "beat"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    @app.get("/api/beat/click.wav")
+    def beat_click(bpm: int = 90):
+        bpm = beats.clamp_bpm(bpm)
+        d = cfg.data_dir / "cache"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"click_{bpm}.wav"
+        if not p.exists():
+            audio.write_wav(p, beats.click_track(bpm), audio.SR)
+        return FileResponse(p, media_type="audio/wav", content_disposition_type="inline")
+
+    @app.post("/api/beats")
+    def beat_new(body: BeatIn, request: Request):
+        p = me_profile(request)
+        if not p:
+            raise HTTPException(400, "Vælg en profil først")
+        bpm = beats.clamp_bpm(body.bpm)
+        pr = {
+            "id": new_id(), "owner": p["id"], "song_id": "", "title": "Ny sang med beat", "created": now(), "updated": now(), "saved": False,
+            "original": "med", "preset": presets.DEFAULT_PRESET, "overrides": {}, "backing_gain": 0.8, "vocal_gain": 1.0, "takes": [], "render": None,
+            "beat": {"bpm": bpm, "options": []},
+        }
+        store.save_project(pr)
+        return project_view(pr)
+
+    def beat_vocal(pid: str) -> Path:
+        return beat_dir(pid) / "vocal.wav"
+
+    def beat_wav(pr: dict, style: str) -> Path:
+        info = pr.get("beat") or {}
+        opt = next((o for o in info.get("options", []) if o["id"] == style), None)
+        if not opt:
+            raise HTTPException(404, "Ukendt beat")
+        p = beat_dir(pr["id"]) / f"{style}.wav"
+        if not p.exists():
+            st = beats.render_beat(style, opt["prog"], info["tonic"], info["bpm"], info["duration"] + 2.0)
+            audio.write_wav(p, st, audio.SR)
+        return p
+
+    @app.post("/api/projects/{pid}/beat/analyze")
+    def beat_analyze(pid: str, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        if not pr.get("beat") or not any(t.get("kept", True) for t in pr["takes"]):
+            raise HTTPException(400, "Der er ingen stemme at lave beat til endnu")
+
+        def work(progress):
+            with store.lock:
+                cur = store.projects[pid]
+                t = next(t for t in cur["takes"] if t.get("kept", True))
+                bpm = cur["beat"]["bpm"]
+            rd = store.rec_dir(pid)
+            progress(0.1, "Lytter til stemmen")
+            y = render._load_mono_44k(rd / t["file"], t["offset_ms"])
+            an = beats.analyze_vocal(y, bpm)
+            sug = beats.suggestions(an, bpm)
+            progress(0.6, "Gør stemmen klar til at høre sammen med beats")
+            bd = beat_dir(pid)
+            for old in bd.glob("*.wav"):
+                old.unlink(missing_ok=True)
+            render.render_take(rd / t["file"], beat_vocal(pid), "none", {}, None, None, t["offset_ms"], True)
+            with store.lock:
+                cur = store.projects[pid]
+                cur["beat"] = {"bpm": bpm, "tonic": an["tonic"], "mode": an["mode"], "key_label": keydetect.key_label(an["tonic"], an["mode"]),
+                               "duration": round(len(y) / audio.SR, 2), "options": sug, "chosen": None}
+                store.save_project(cur)
+            return {"project": pid}
+
+        return jobs.submit("beat", pid, work)
+
+    @app.get("/api/projects/{pid}/beat/{style}/preview.wav")
+    def beat_preview(pid: str, style: str):
+        pr = project_or_404(pid)
+        if not beat_vocal(pid).exists():
+            raise HTTPException(409, "Stemmen er ikke klar endnu")
+        out = beat_dir(pid) / f"{style}_preview.wav"
+        if not out.exists():
+            render.render_mix(beat_wav(pr, style), [(beat_vocal(pid), 1.0)], out, 0.8)
+        return FileResponse(out, media_type="audio/wav", content_disposition_type="inline")
+
+    @app.post("/api/projects/{pid}/beat/{style}/choose")
+    def beat_choose(pid: str, style: str, request: Request):
+        pr = project_or_404(pid)
+        need_owner(request, pr)
+        src = beat_wav(pr, style)
+        info = pr["beat"]
+        opt = next(o for o in info["options"] if o["id"] == style)
+        title = f"Beat: {opt['label']}, {info['key_label']}, {info['bpm']} bpm"
+        with store.lock:
+            sid = pr.get("song_id") or new_id()
+            d = store.song_dir(sid)
+            d.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, d / "backing.wav")
+            (d / "backing_novocal.wav").unlink(missing_ok=True)
+            owner = store.get_profile(pr["owner"])
+            song = store.songs.get(sid) or {"id": sid, "added": now(), "demo": False}
+            song.update({
+                "title": title, "artist": owner["name"] if owner else "", "file": "backing.wav", "ext": ".wav", "has_video": False,
+                "duration": round(sf.info(str(d / "backing.wav")).duration, 2), "size": (d / "backing.wav").stat().st_size,
+                "key": {"tonic": info["tonic"], "mode": info["mode"], "confidence": 1.0, "source": "vocal"}, "bpm": info["bpm"],
+            })
+            song.pop("_hay", None)
+            store.save_song(song)
+            pr["song_id"] = sid
+            pr["title"] = title
+            pr["render"] = None
+            info["chosen"] = style
+            store.save_project(pr)
+        rd = store.rec_dir(pid)
+        (rd / "mix.wav").unlink(missing_ok=True)
+        (rd / "mix.mp3").unlink(missing_ok=True)
         return project_view(pr)
 
     @app.get("/api/projects/{pid}")

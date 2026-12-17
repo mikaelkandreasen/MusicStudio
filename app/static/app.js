@@ -128,7 +128,8 @@ route(/^\/home$/, async () => {
       tile("1", "Optag en sang", "Vælg en sang og syng. Bagefter vælger du en stemme.", "#/songs/record"),
       tile("2", "Auto-Tune", "Gør en optagelse til robot, popstjerne eller alien.", "#/mine/tune"),
       tile("3", "Syng med", "Syng med på sangen og se teksten. Uden optagelse.", "#/songs/sing"),
-      tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play")),
+      tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play"),
+      tile("5", "Lav et beat", "Syng først. Bagefter får du forslag til beats, der passer til din stemme.", "#/beat")),
   );
 });
 
@@ -291,6 +292,91 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
   setPage(back("#/songs/record", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Optag en sang"), h("h1", { text: song.title }),
     h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn), origBox, hints);
   if (!song.has_video) video.style.display = "none";
+});
+
+/* ---------- beat til en stemme ---------- */
+route(/^\/beat$/, async () => {
+  await loadConfig();
+  let bpm = 95, cap = null, recording = false;
+  const track = new Audio(); track.preload = "auto";
+  const meterBar = h("i"); const meter = h("div", { class: "meter", "aria-hidden": "true" }, meterBar);
+  const status = h("p", { class: "lead" }, "Sæt høretelefonerne på. Du hører fire klik, og så synger du i takt med klikket.");
+  const startBtn = h("button", { class: "primary big" }, "Start optagelse");
+  const stopBtn = h("button", { class: "big", hidden: true }, "Stop");
+  const tempos = [[80, "Rolig", "80 slag i minuttet"], [95, "Mellem", "95 slag i minuttet"], [110, "Frisk", "110 slag i minuttet"], [125, "Hurtig", "125 slag i minuttet"]];
+  const tbox = h("div", { class: "fx" });
+  function drawT() { tbox.replaceChildren(...tempos.map(([v, t, s]) => h("button", { class: v === bpm ? "on" : "", disabled: recording, onclick: () => { bpm = v; drawT(); } }, h("b", { text: t }), h("span", { text: s })))); }
+  drawT();
+  onLeave(() => { try { track.pause(); } catch (e) {} if (cap) cap.abort(); });
+  async function begin() {
+    startBtn.disabled = true; recording = true; drawT();
+    try {
+      status.textContent = "Åbner mikrofonen. Svar ja, hvis browseren spørger.";
+      if (!navigator.mediaDevices || !window.AudioWorklet) throw new Error("Browseren kan ikke optage her. Brug Chrome og adressen med https.");
+      cap = new Capture(mic.id); await cap.open();
+      cap.onlevel = (l) => { meterBar.style.width = Math.min(100, l * 130) + "%"; meterBar.className = l > 0.95 ? "hot" : ""; };
+      track.src = `/api/beat/click.wav?bpm=${bpm}`;
+      await new Promise((res, rej) => { track.oncanplaythrough = res; track.onerror = () => rej(new Error("Klikket kunne ikke hentes")); track.load(); });
+      track.currentTime = 0;
+      const m1 = await cap.mark();
+      await track.play();
+      cap.pre = (m1 / cap.sampleRate) * 1000;
+      startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Fire klik, og så synger du. Tryk på Stop, når du er færdig.";
+      await new Promise((res) => { track.onended = res; stopBtn.onclick = res; });
+      await finish();
+    } catch (e) {
+      if (cap) cap.abort(); cap = null; track.pause(); recording = false; drawT();
+      startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true;
+      status.textContent = e.name === "NotAllowedError" ? "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad." : e.name === "NotFoundError" ? "Der er ingen mikrofon. Tjek at den sidder i." : e.message;
+      status.className = "lead hint warn";
+    }
+  }
+  async function finish() {
+    track.pause(); stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer stemmen";
+    const c = cap; const data = await c.stop(); cap = null;
+    if (peakOf(data) < 0.01) { toast("Optagelsen er næsten helt stille. Tjek mikrofonen", true); location.reload(); return; }
+    const pr = await api("/beats", { method: "POST", json: { bpm } });
+    const fd = new FormData();
+    fd.append("file", wavBlob(data, c.sampleRate), "take.wav"); fd.append("track", "1"); fd.append("label", "Stemme");
+    fd.append("pre_roll_ms", String(Math.round(c.pre))); fd.append("latency_ms", String(Math.max(0, Math.round(c.autoLatencyMs() + mic.adjust))));
+    fd.append("mic", (c.label || "").slice(0, 80));
+    await api(`/projects/${pr.id}/takes`, { method: "POST", body: fd });
+    status.textContent = "Lytter til stemmen og finder en toneart";
+    const job = await api(`/projects/${pr.id}/beat/analyze`, { method: "POST" });
+    try { await pollJob(job.id, (x) => { status.textContent = x.message || "Arbejder"; }); } catch (e) { status.textContent = e.message; status.className = "lead hint warn"; stopBtn.hidden = true; startBtn.hidden = false; startBtn.disabled = false; recording = false; drawT(); return; }
+    location.hash = "#/beat/" + pr.id;
+  }
+  startBtn.addEventListener("click", begin);
+  setPage(back("#/home", "Tilbage"), h("p", { class: "eyebrow" }, "Beat til din stemme"), h("h1", { text: "Syng først, vælg beat bagefter" }),
+    h("p", { class: "muted", text: "Vælg et tempo. Du synger til klikket, og bagefter laver studiet forslag til beats i samme toneart og tempo som din stemme." }),
+    h("h3", { text: "Tempo" }), tbox, meter, status, h("div", { class: "row" }, startBtn, stopBtn),
+    h("div", { class: "hint", style: "margin-top:14px" }, "Brug høretelefoner. Ellers hører mikrofonen klikket fra højttaleren."));
+});
+
+route(/^\/beat\/([\w-]+)$/, async (pid) => {
+  await loadConfig();
+  const pr = await api("/projects/" + pid);
+  const b = pr.beat;
+  if (!b || !b.options.length) { setPage(back("#/beat", "Optag igen"), h("h1", { text: "Der er ikke lavet beat-forslag endnu" })); return; }
+  let cur = b.chosen || null, busy = false;
+  const player = h("audio", { controls: true, style: "width:100%;margin:12px 0" });
+  const pickBtn = h("button", { class: "primary big", disabled: true }, "Brug det her beat");
+  const note = h("p", { class: "muted", text: "Tryk på et beat for at høre det sammen med din stemme." });
+  const box = h("div", { class: "fx" });
+  onLeave(() => player.pause());
+  function draw() {
+    box.replaceChildren(...b.options.map((o, i) => h("button", { class: o.id === cur ? "on" : "", disabled: busy, onclick: () => { cur = o.id; player.src = `/api/projects/${pid}/beat/${o.id}/preview.wav`; player.play().catch(() => {}); pickBtn.disabled = false; note.textContent = o.label + ": " + o.hint + ". Akkorder: " + o.chords + "."; draw(); } },
+      h("b", { text: o.label }), h("span", { text: o.chords + (i < 3 ? " · passer bedst" : "") }))));
+  }
+  draw();
+  pickBtn.onclick = async () => {
+    busy = true; pickBtn.disabled = true; draw(); note.textContent = "Gemmer beatet";
+    try { await api(`/projects/${pid}/beat/${cur}/choose`, { method: "POST" }); location.hash = "#/project/" + pid; }
+    catch (e) { busy = false; pickBtn.disabled = false; draw(); toast(e.message, true); }
+  };
+  setPage(back("#/beat", "Optag en ny stemme"), h("p", { class: "eyebrow" }, `${b.key_label} · ${b.bpm} slag i minuttet`), h("h1", { text: "Vælg et beat til din stemme" }),
+    h("p", { class: "muted", text: "Studiet har fundet toneart og tempo ud fra din stemme og valgt akkorder, der passer til det, du sang. Beatsene er lavet af computeren, så de lyder som en demo." }),
+    box, player, note, h("div", { class: "row" }, pickBtn));
 });
 
 /* ---------- syng med (uden optagelse) ---------- */

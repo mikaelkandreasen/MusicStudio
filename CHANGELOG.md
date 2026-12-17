@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.3.0 – 17. december 2026
+- Nyt: Lav et beat. Man vælger et tempo, synger til et klik (først fire indtællingsklik) og trykker Stop. Studiet finder toneart ud fra stemmen og vælger de akkordrækker, der passer bedst.
+- Otte beat-forslag at høre sammen med stemmen: Pop, Dance, Hiphop, Ballade, Lo-fi, Rock, Disco og Trap. Beatene er syntetiske og lyder som en demo.
+- Det valgte beat bliver til en sang i sangoversigten, så den kan synges igen. Auto-Tune bruger den fundne toneart, og de 16 stemmer og 10 musikvalg virker oven på beatet.
+
 ## 0.2.0 – 17. december 2026
 - Musikvideoer med sangstemme kan synges med: videoen vises, mens man synger.
 - Nyt valg på optagesiden: Med original (man hører sangeren) eller Kun musik (sangstemmen dæmpes). Valget følger sangen ind i den færdige mix.

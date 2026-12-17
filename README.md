@@ -53,3 +53,6 @@ Admin-login med scrypt-hash, begrænsning af loginforsøg, signeret cookie (Http
 
 ## Musikvideoer med sangstemme
 Læg en musikvideo ind som en hvilken som helst sang. På optagesiden vælger man Med original (man hører sangeren og synger med) eller Kun musik (sangstemmen dæmpes automatisk). Lydfiler, der allerede er uden stemme (fx fra karaoke-mappen), bruges med Med original.
+
+## Lav et beat til en stemme
+På forsiden: Lav et beat. Vælg tempo, syng til klikket, og tryk Stop. Studiet finder tonearten ud fra stemmen og foreslår otte beats i samme toneart og tempo. Hør dem sammen med stemmen, og tryk Brug det her beat. Beatet bliver en sang, og stemme og musik kan ændres som sædvanligt.

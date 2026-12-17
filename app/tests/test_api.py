@@ -251,3 +251,39 @@ def test_original_vocal_reduced(admin, cfg, tmp_path):
     assert admin.post(f"/api/projects/{pr['id']}/takes", files={"file": ("t.wav", buf)}, data={"pre_roll_ms": "0", "latency_ms": "0"}, headers=H2).status_code == 200
     j = wait_job(admin, admin.post(f"/api/projects/{pr['id']}/render", json={"preset": "none", "music": "stor_sal"}, headers=H2).json())
     assert j["status"] == "done", j
+
+
+def test_beat_for_vocal(admin, cfg):
+    """Optag en stemme uden sang, få beat-forslag i den rigtige toneart, hør dem, vælg et, og lav effekt oven på."""
+    import numpy as np, soundfile as sf, io
+    from synth import voice
+    p = admin.post("/api/admin/profiles", json={"name": "Beat"}).json()
+    H2 = {**H, "X-Profile": p["id"]}
+    c = admin.get("/api/beat/click.wav?bpm=100")
+    assert c.status_code == 200 and len(c.content) > 1_000_000
+    pr = admin.post("/api/beats", json={"bpm": 100}, headers=H2).json()
+    pid = pr["id"]
+    fs = 48000
+    bar = 4 * 60 / 100
+    notes = [62, 64, 66, 62, 69, 67, 66, 64] * 3        # D-dur
+    y = np.concatenate([np.zeros(int(bar * fs), np.float32), voice(notes, 0.5, fs)])
+    buf = io.BytesIO(); sf.write(buf, y, fs, format="WAV", subtype="PCM_16"); buf.seek(0)
+    assert admin.post(f"/api/projects/{pid}/takes", files={"file": ("t.wav", buf)}, data={"pre_roll_ms": "0", "latency_ms": "0"}, headers=H2).status_code == 200
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/beat/analyze", headers=H2).json())
+    assert j["status"] == "done", j
+    b = admin.get(f"/api/projects/{pid}").json()["beat"]
+    assert b["key_label"].startswith("D") and len(b["options"]) == 8 and b["bpm"] == 100, b
+    assert all("prog" not in o for o in b["options"])
+    r = admin.get(f"/api/projects/{pid}/beat/dance/preview.wav")
+    assert r.status_code == 200
+    d, sr = sf.read(io.BytesIO(r.content))
+    assert d.ndim == 2 and np.isfinite(d).all() and d.shape[0] / sr > 15
+    assert admin.post(f"/api/projects/{pid}/beat/ukendt/choose", headers=H2).status_code == 404
+    ch = admin.post(f"/api/projects/{pid}/beat/ballade/choose", headers=H2).json()
+    assert ch["song_id"] and ch["beat"]["chosen"] == "ballade"
+    songs = admin.get("/api/songs").json()["songs"]
+    s = next(s for s in songs if s["id"] == ch["song_id"])
+    assert s["key"]["label"].startswith("D") and "Ballade" in s["title"]
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "pop", "music": "bas"}, headers=H2).json())
+    assert j["status"] == "done", j
+    assert admin.get(f"/api/projects/{pid}/mix.mp3").status_code == 200

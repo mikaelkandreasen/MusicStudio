@@ -31,6 +31,9 @@ Fra andre steder: brug Tailscale til hjemmenetværket. Lyd går aldrig gennem Cl
 ## Automatik på GitHub
 Ved hver push til `main` kører Actions: tests, derefter bygges to Docker-pakker til GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`) med versionen fra `VERSION` og `latest`. Hæver du `VERSION`, oprettes også en udgivelse med zip. Husk at hæve `VERSION` og skrive i `CHANGELOG.md` ved hver ændring. Dockhand kan stadig bygge direkte fra Git som beskrevet ovenfor.
 
+## Sange fra en anden container eller mappe
+Sæt `IMPORT_DIR` i Dockhand til den mappe på nuc14, hvor sangene ligger (samme sti, som den anden container bruger som bind mount). Mappen vises i studiet som importmappen, kun med læseadgang. Under Voksen, Sange trykker du "Hent fra importmappen". Studiet kopierer filerne og ændrer ikke originalerne. Ligger sangene på nuc10, skal mappen først gøres tilgængelig på nuc14 (fx NFS eller SMB-deling monteret på nuc14), eller kopieres derover én gang.
+
 ## Jottacloud-backup (valgfri)
 På en pc med rclone: `rclone config`, nyt remote af typen `jottacloud`, log ind med token fra Jottacloud. Kopiér den fil, der oprettes (`rclone.conf`), til serveren, fx `/opt/music-studio/rclone.conf`. Sæt så i Dockhand: `RCLONE_CONF=/opt/music-studio/rclone.conf` og `BACKUP_REMOTE=<remote>:music-studio`. Backuppen er ikke krypteret (bevidst valg). Test gendannelse efter `docs/GENDANNELSE.md`.
 

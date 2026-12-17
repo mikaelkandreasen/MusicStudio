@@ -1,5 +1,9 @@
 # Ændringslog
 
+## 0.1.6 – 17. december 2026
+- Ny valgfri indstilling `IMPORT_DIR`: monterer en mappe fra serveren (kun læsning) som importmappe, fx en anden containers sangmappe.
+- Entrypoint stopper ikke længere, hvis en skrivebeskyttet mappe ikke kan få nyt ejerskab.
+
 ## 0.1.5 – 17. december 2026
 - Caddy: spring Caddys egen DNS-propagationstest over (`propagation_timeout -1`, 30 sekunders ventetid). Rettet fejlen "timed out waiting for record to fully propagate" på nuc14.
 

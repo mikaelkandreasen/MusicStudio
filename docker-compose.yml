@@ -5,7 +5,7 @@ name: music-studio
 services:
   app:
     build: ./app
-    image: music-studio-app:${VERSION:-0.1.5}
+    image: music-studio-app:${VERSION:-0.1.6}
     restart: unless-stopped
     environment:
       STUDIO_DATA: /data
@@ -16,6 +16,9 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
     volumes:
       - ${DATA_DIR:-/srv/music-studio}:/data
+      # Valgfri mappe med sange (kun læseadgang). Sæt IMPORT_DIR til en mappe på nuc14,
+      # fx den mappe en anden container bruger. Studiet kopierer, og rører ikke originalerne.
+      - ${IMPORT_DIR:-/srv/music-studio/import}:/data/import:ro
     networks: [studio]
     deploy:
       resources:
@@ -45,7 +48,7 @@ services:
 
   backup:
     build: ./backup
-    image: music-studio-backup:${VERSION:-0.1.5}
+    image: music-studio-backup:${VERSION:-0.1.6}
     restart: unless-stopped
     environment:
       BACKUP_HOUR: ${BACKUP_HOUR:-3}

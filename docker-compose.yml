@@ -4,8 +4,9 @@ name: music-studio
 
 services:
   app:
-    build: ./app
-    image: music-studio-app:${VERSION:-0.5.0}
+    # Færdigt image fra GitHub Packages. Bygges ikke på serveren. Tryk Update i Dockhand for at hente den nyeste version.
+    image: ghcr.io/${GHCR_OWNER:-mikaelkandreasen}/music-studio-app:${APP_VERSION:-latest}
+    pull_policy: always
     restart: unless-stopped
     environment:
       STUDIO_DATA: /data
@@ -67,8 +68,8 @@ services:
     networks: [studio]
 
   backup:
-    build: ./backup
-    image: music-studio-backup:${VERSION:-0.5.0}
+    image: ghcr.io/${GHCR_OWNER:-mikaelkandreasen}/music-studio-backup:${APP_VERSION:-latest}
+    pull_policy: always
     restart: unless-stopped
     environment:
       BACKUP_HOUR: ${BACKUP_HOUR:-3}

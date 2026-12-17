@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.5.1 – 17. december 2026
+- Dockhand: stakken henter nu færdige images fra GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`, tag `latest`) og bygger ikke selv. Tryk Update i stedet for Redeploy efter en push.
+- Ny fil `docker-compose.build.yml` til at bygge lokalt, hvis det skulle blive nødvendigt. Actions kontrollerer begge compose-opsætninger.
+- Nyt valgfrit `APP_VERSION` til at fastholde en bestemt version. Standard er latest.
+
 ## 0.5.0 – 17. december 2026
 - Masseopdatering med CSV: Voksen, Sange har to nye knapper. Hent alle sange som CSV giver en fil, der åbner i Excel (semikolon, UTF-8). Ret i filen, og vælg Opdatér fra CSV.
 - Hver række har kolonnen tag, som er sangens id. Studiet bruger tagget til at finde den rigtige sang, også hvis titlen ændres. Kolonnerne titel, kunstner, genre, mapper (flere skilles med |), toneart og dur_mol kan rettes. Varighed og fil er kun til læsning.

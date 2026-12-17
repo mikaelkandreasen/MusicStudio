@@ -29,7 +29,7 @@ Data ligger på værten i `DATA_DIR` (standard `/srv/music-studio`): `state`, `s
 Fra andre steder: brug Tailscale til hjemmenetværket. Lyd går aldrig gennem Cloudflare.
 
 ## Automatik på GitHub
-Ved hver push til `main` kører Actions: tests, derefter bygges to Docker-pakker til GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`) med versionen fra `VERSION` og `latest`. Hæver du `VERSION`, oprettes også en udgivelse med zip. Husk at hæve `VERSION` og skrive i `CHANGELOG.md` ved hver ændring. Dockhand kan stadig bygge direkte fra Git som beskrevet ovenfor.
+Ved hver push til `main` kører Actions: tests, derefter bygges to Docker-pakker til GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`) med versionen fra `VERSION` og `latest`. Hæver du `VERSION`, oprettes også en udgivelse med zip. Husk at hæve `VERSION` og skrive i `CHANGELOG.md` ved hver ændring. Fra og med 0.5.1 henter Dockhand de færdige pakker i stedet for at bygge selv (se Opdatering i Dockhand).
 
 ## Sange fra en anden container eller mappe
 Sæt `IMPORT_DIR` i Dockhand til den mappe på nuc14, hvor sangene ligger (samme sti, som den anden container bruger som bind mount). Mappen vises i studiet som importmappen, kun med læseadgang. Under Voksen, Sange trykker du "Hent fra importmappen". Studiet kopierer filerne og ændrer ikke originalerne. Ligger sangene på nuc10, skal mappen først gøres tilgængelig på nuc14 (fx NFS eller SMB-deling monteret på nuc14), eller kopieres derover én gang.
@@ -62,3 +62,17 @@ På sangvalget kan man søge, sortere (titel, kunstner, genre, nyeste) og filtre
 
 ## Masseopdatering med CSV
 Under Voksen, Sange: Hent alle sange som CSV, ret i Excel, og vælg Opdatér fra CSV. Tagget (sangens id) i første kolonne må ikke ændres. Du ser alle ændringer, før de gemmes. Filer, der er gemt fra Excel som CSV med danske tegn, kan læses.
+
+## Opdatering i Dockhand
+Stakken henter færdige images fra GitHub Packages (`music-studio-app` og `music-studio-backup`, tag `latest`) og bygger ikke selv.
+1. Push til GitHub med GitHub Desktop, og vent på grøn Actions. Pakkerne bygges dér.
+2. I Dockhand: tryk **Update** på stakken. Dockhand henter de nye images og starter de containere, der er ændret.
+3. Tjek versionen under Voksen, Overblik.
+
+Første gang efter 0.5.1 skal stakken have den nye compose-fil fra Git. Tryk Pull eller Sync på stakken i Dockhand (eller Redeploy én gang), og derefter er Update nok. Update henter kun nye images. Ændres der noget i selve compose-filen eller i miljøvariablerne, skal compose-filen hentes fra Git igen.
+
+Pakkerne skal kunne hentes uden login. Er de private, fejler Update med 401. Vælg én af to veje:
+- Gør begge pakker offentlige: GitHub, Din profil, Packages, vælg pakken, Package settings, Change visibility, Public. Gør det for både `music-studio-app` og `music-studio-backup`. Der ligger ingen hemmeligheder i imaget.
+- Eller giv Dockhand adgang: Settings, Registries, tilføj `ghcr.io` med dit GitHub-brugernavn og et token, der kun har læseadgang til pakker (read:packages).
+
+Vil du fastholde en bestemt version, sæt `APP_VERSION` i Dockhand (fx `0.5.1`). Fjern den igen for at følge `latest`. Skal der bygges lokalt i stedet: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.

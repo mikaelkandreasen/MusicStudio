@@ -1,0 +1,10 @@
+# Kun til at bygge selv i stedet for at hente færdige images, fx ved fejlfinding eller uden adgang til GitHub Packages:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# Dockhand kan ikke bygge på serveren, så brug den almindelige docker-compose.yml der.
+services:
+  app:
+    build: ./app
+    pull_policy: never
+  backup:
+    build: ./backup
+    pull_policy: never

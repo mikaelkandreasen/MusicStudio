@@ -32,7 +32,9 @@ jobs:
         working-directory: app
         run: python -m pytest tests -q
       - name: Valider compose
-        run: ADMIN_PASSWORD=x CLOUDFLARE_API_TOKEN=x docker compose config -q
+        run: |
+          ADMIN_PASSWORD=x CLOUDFLARE_API_TOKEN=x docker compose config -q
+          ADMIN_PASSWORD=x CLOUDFLARE_API_TOKEN=x docker compose -f docker-compose.yml -f docker-compose.build.yml config -q
 
   packages:
     name: Byg og udgiv pakker (GHCR)

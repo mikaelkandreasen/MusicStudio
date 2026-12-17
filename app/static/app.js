@@ -624,6 +624,26 @@ async function adminSongs(body) {
     } catch (e) { toast(e.message, true); }
     scan.disabled = false; load();
   });
+  const csvIn = h("input", { type: "file", accept: ".csv,text/csv", hidden: true });
+  const csvBox = h("div", { class: "stack" });
+  csvIn.addEventListener("change", async () => {
+    const f = csvIn.files[0]; if (!f) return; csvIn.value = "";
+    const send = async (apply) => { const fd = new FormData(); fd.append("file", f); return api("/admin/songs/csv?apply=" + apply, { method: "POST", body: fd }); };
+    try {
+      const r = await send(0);
+      const lines = r.changes.slice(0, 60).map((c) => h("details", {}, h("summary", { text: `${c.title}: ${c.fields.map((x) => x.field).join(", ")}` }),
+        h("ul", {}, c.fields.map((x) => h("li", { text: `${x.field}: ${x.old || "(tom)"} → ${x.new || "(tom)"}` })))));
+      csvBox.replaceChildren(
+        h("div", { class: "hint" }, `${r.total} rækker læst. ${r.changed} sange får ændringer, ${r.unchanged} er uændrede` + (r.errors.length ? `, ${r.errors.length} rækker har fejl` : "") + ". Intet er gemt endnu."),
+        ...(r.new_folders.length ? [h("p", { class: "muted", text: "Nye mapper bliver lavet: " + r.new_folders.join(", ") })] : []),
+        ...(r.ignored_columns.length ? [h("p", { class: "muted", text: "Kolonner, der ikke bruges: " + r.ignored_columns.join(", ") })] : []),
+        ...(r.errors.length ? [h("div", { class: "hint warn" }, h("b", { text: "Fejl" }), h("ul", {}, r.errors.slice(0, 30).map((e) => h("li", { text: `Linje ${e.line}: ${e.msg}` }))))] : []),
+        ...lines, ...(r.changes.length > 60 ? [h("p", { class: "muted", text: `og ${r.changes.length - 60} sange mere` })] : []),
+        h("div", { class: "row" },
+          h("button", { class: "primary", disabled: !r.changed, onclick: async () => { try { const d = await send(1); csvBox.replaceChildren(h("div", { class: "hint" }, `${d.updated} sange er opdateret.`)); load(); } catch (e) { toast(e.message, true); } } }, "Gem ændringerne"),
+          h("button", { onclick: () => csvBox.replaceChildren() }, "Fortryd")));
+    } catch (e) { csvBox.replaceChildren(h("div", { class: "hint warn", text: e.message })); }
+  });
   async function load() {
     const r = await api("/admin/songs?q=" + encodeURIComponent(q.value));
     list.replaceChildren(h("p", { class: "muted", text: r.songs.length + " sange" }), ...r.songs.map(songEditor));
@@ -647,6 +667,8 @@ async function adminSongs(body) {
   }
   let tm; q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(load, 200); });
   body.replaceChildren(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => fileIn.click() }, "Læg sange ind"), scan, fileIn), prog,
+    h("div", { class: "row", style: "margin-top:10px" }, h("a", { class: "btn", href: "/api/admin/songs.csv", download: "" }, "Hent alle sange som CSV"), h("button", { onclick: () => csvIn.click() }, "Opdatér fra CSV"), csvIn),
+    h("p", { class: "muted", text: "CSV åbnes i Excel. Ret titel, kunstner, genre, mapper (flere skilles med |), toneart og dur_mol. Kolonnen tag er sangens id og må ikke ændres. Du ser alle ændringer, før de gemmes." }), csvBox,
     h("div", { class: "hint", style: "margin:14px 0" }, "Videofiler (mp4) med tekst kan lægges direkte ind. Lyden bruges som musik, og videoen vises, når der synges.",
       S.cfg.metube_url ? [" Hent nye sange med ", h("a", { href: S.cfg.metube_url, target: "_blank", rel: "noopener" }, "MeTube"), ". De dukker op her af sig selv om få minutter."] : null), q, list);
   await load();

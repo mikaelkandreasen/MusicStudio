@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, auth, beats, config, keydetect, music, presets, render, songs
+from . import audio, auth, beats, config, csvmeta, keydetect, music, presets, render, songs
 from .jobs import Jobs
 from .store import PROFILE_COLORS, Store, new_id, now, safe_filename
 
@@ -424,6 +424,29 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     def admin_songs(request: Request, q: str = ""):
         need_admin(request)
         return {"songs": [song_view(s, admin=True) for s in store.search_songs(q)]}
+
+    @app.get("/api/admin/songs.csv")
+    def songs_csv(request: Request):
+        need_admin(request)
+        data = csvmeta.export_csv(store)
+        name = time.strftime("sange-%Y-%m-%d.csv")
+        return Response(content=data.encode("utf-8"), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+    @app.post("/api/admin/songs/csv")
+    async def songs_csv_import(request: Request, file: UploadFile = File(...), apply: int = 0):
+        need_admin(request)
+        raw = await file.read(5 * 1024 * 1024 + 1)
+        if len(raw) > 5 * 1024 * 1024:
+            raise HTTPException(413, "Filen er for stor")
+        try:
+            res = csvmeta.plan(store, raw)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        done = 0
+        if apply:
+            done = csvmeta.apply(store, res)
+            store.audit("admin", f"CSV-opdatering: {done} sange ændret", "", ip_of(request))
+        return {**csvmeta.public(res), "applied": bool(apply), "updated": done}
 
     @app.post("/api/admin/songs")
     def upload_song(request: Request, file: UploadFile = File(...), title: str = Form(""), artist: str = Form("")):

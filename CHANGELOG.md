@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.5.0 – 17. december 2026
+- Masseopdatering med CSV: Voksen, Sange har to nye knapper. Hent alle sange som CSV giver en fil, der åbner i Excel (semikolon, UTF-8). Ret i filen, og vælg Opdatér fra CSV.
+- Hver række har kolonnen tag, som er sangens id. Studiet bruger tagget til at finde den rigtige sang, også hvis titlen ændres. Kolonnerne titel, kunstner, genre, mapper (flere skilles med |), toneart og dur_mol kan rettes. Varighed og fil er kun til læsning.
+- Før noget gemmes, vises en forhåndsvisning med alle ændringer, nye mapper og fejl. Rækker med ukendt tag, ukendt genre eller ukendt toneart springes over. Tomme celler tømmer genre, kunstner og mapper. En tom titel ændrer ikke titlen.
+
 ## 0.4.0 – 17. december 2026
 - Farveskift: knappen Farve i toppen skifter mellem navy og grøn (RAL 6020 og 6018), efter SAEM-designet. Valget huskes i browseren og virker i både lys og mørk tilstand.
 - Fuld skærm: knappen i toppen skifter til fuld skærm og tilbage (skjult i browsere, der ikke understøtter det).

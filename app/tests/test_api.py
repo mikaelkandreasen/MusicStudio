@@ -324,3 +324,43 @@ def test_folders_genres_sort_search(admin, tmp_path):
     assert admin.delete(f"/api/folders/{f['id']}", headers=HQ).status_code == 403
     assert admin.delete(f"/api/folders/{f['id']}", headers=HP).status_code == 200
     assert admin.get(f"/api/songs/{ids['Abba']}").json()["folders"] == []
+
+
+def test_csv_export_and_bulk_update(admin, tmp_path):
+    import numpy as np, soundfile as sf, io, csv as _csv
+    ids = {}
+    for n in ["Abba - Waterloo.wav", "Queen - Radio Ga Ga.wav"]:
+        f = tmp_path / n
+        sf.write(str(f), (0.2 * np.sin(2 * np.pi * 330 * np.arange(44100 * 4) / 44100)).astype("float32"), 44100)
+        s = admin.post("/api/admin/songs", files={"file": (n, f.read_bytes(), "audio/wav")}, headers=H).json()
+        ids[n.split(" - ")[0]] = s["id"]
+    r = admin.get("/api/admin/songs.csv")
+    assert r.status_code == 200 and r.content.startswith(b"\xef\xbb\xbf") and "attachment" in r.headers["content-disposition"]
+    rows = list(_csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
+    assert rows[0][:6] == ["tag", "titel", "kunstner", "genre", "mapper", "toneart"]
+    by_tag = {x[0]: x for x in rows[1:]}
+    assert ids["Abba"] in by_tag and by_tag[ids["Abba"]][2] == "Abba"
+    # ret i filen (som Excel ville gøre det, med ø/æ og cp1252)
+    out = io.StringIO(); w = _csv.writer(out, delimiter=";", lineterminator="\r\n"); w.writerow(rows[0])
+    for x in rows[1:]:
+        if x[0] == ids["Abba"]:
+            x[1], x[3], x[4], x[5], x[6] = "Waterloo (Fødselsdag)", "Pop", "Fest|Klassikere", "D", "dur"
+        if x[0] == ids["Queen"]:
+            x[3] = "Findes ikke"
+        w.writerow(x)
+    w.writerow(["ukendt123", "x", "", "", "", "", "", "", ""])
+    raw = out.getvalue().encode("cp1252")
+    prev = admin.post("/api/admin/songs/csv?apply=0", files={"file": ("sange.csv", raw)}).json()
+    assert not prev["applied"] and prev["changed"] == 1 and len(prev["errors"]) == 2, prev
+    assert prev["new_folders"] == ["Fest", "Klassikere"]
+    assert admin.get(f"/api/songs/{ids['Abba']}").json()["genre"] == ""     # forhåndsvisning ændrer ingenting
+    res = admin.post("/api/admin/songs/csv?apply=1", files={"file": ("sange.csv", raw)}).json()
+    assert res["applied"] and res["updated"] == 1
+    s = admin.get(f"/api/songs/{ids['Abba']}").json()
+    assert s["title"] == "Waterloo (Fødselsdag)" and s["genre"] == "Pop" and s["key"]["label"].startswith("D") and len(s["folders"]) == 2
+    assert admin.get(f"/api/songs/{ids['Queen']}").json()["genre"] == ""
+    again = admin.post("/api/admin/songs/csv?apply=0", files={"file": ("sange.csv", raw)}).json()
+    assert again["changed"] == 0                                              # samme fil igen giver ingen ændringer
+    assert admin.post("/api/admin/songs/csv?apply=0", files={"file": ("x.csv", b"navn;x\r\n1;2\r\n")}).status_code == 400
+    admin.post("/api/admin/logout")
+    assert admin.get("/api/admin/songs.csv").status_code == 401

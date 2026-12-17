@@ -59,3 +59,6 @@ På forsiden: Lav et beat. Vælg tempo, syng til klikket, og tryk Stop. Studiet 
 
 ## Mapper, genre og søgning
 På sangvalget kan man søge, sortere (titel, kunstner, genre, nyeste) og filtrere på genre og mappe. Knappen Mapper ved en sang lægger den i en eller flere mapper. Genre sættes af en voksen under Voksen, Sange. Knapperne Farve og Fuld skærm sidder i toppen.
+
+## Masseopdatering med CSV
+Under Voksen, Sange: Hent alle sange som CSV, ret i Excel, og vælg Opdatér fra CSV. Tagget (sangens id) i første kolonne må ikke ændres. Du ser alle ændringer, før de gemmes. Filer, der er gemt fra Excel som CSV med danske tegn, kan læses.

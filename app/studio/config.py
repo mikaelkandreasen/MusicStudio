@@ -25,6 +25,9 @@ class Config:
     max_upload_mb: int
     session_hours: int
     static_dir: Path
+    auto_import_minutes: int = 0
+    import_min_age_s: int = 0
+    metube_url: str = ""
 
     @property
     def state(self) -> Path:
@@ -66,4 +69,7 @@ def load() -> Config:
         max_upload_mb=int(os.environ.get("MAX_UPLOAD_MB", "2048")),
         session_hours=int(os.environ.get("SESSION_HOURS", "12")),
         static_dir=Path(os.environ.get("STATIC_DIR", str(here / "static"))),
+        auto_import_minutes=int(os.environ.get("AUTO_IMPORT_MINUTES", "0")),
+        import_min_age_s=int(os.environ.get("IMPORT_MIN_AGE_S", "90")),
+        metube_url=os.environ.get("METUBE_URL", "").strip(),
     )

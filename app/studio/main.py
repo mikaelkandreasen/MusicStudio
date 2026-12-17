@@ -201,6 +201,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "note_names": keydetect.NOTE_NAMES,
             "colors": PROFILE_COLORS,
             "admin": bool(admin_user(request)),
+            "metube_url": cfg.metube_url if admin_user(request) else "",
             "profiles": [{"id": p["id"], "name": p["name"], "color": p["color"]} for p in store.profiles()],
         }
 
@@ -376,37 +377,62 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         store.audit("admin", "sang slettet", sid, ip_of(request))
         return {"ok": True}
 
+    import re
+    import threading
+
+    FRAGMENT = re.compile(r"\.f\d+\.[A-Za-z0-9]+$|\.temp\.|\.part$|\.ytdl$")
+
+    def scan_folder(progress, who: str, ip: str = ""):
+        now_t = time.time()
+        files = []
+        for p in sorted(cfg.import_dir.rglob("*")):
+            if not p.is_file() or p.suffix.lower() not in songs.EXTS or FRAGMENT.search(p.name):
+                continue
+            if cfg.import_min_age_s and now_t - p.stat().st_mtime < cfg.import_min_age_s:
+                continue  # filen er måske stadig ved at blive hentet
+            files.append(p)
+        done = set(store.db.get("imported", []))
+        todo = []
+        for f in files:
+            st = f.stat()
+            sig = f"{f.relative_to(cfg.import_dir)}|{st.st_size}|{int(st.st_mtime)}"
+            if sig not in done:
+                todo.append((f, sig))
+        added, errors = 0, []
+        for i, (f, sig) in enumerate(todo):
+            progress(i / max(1, len(todo)), f"Henter {f.name}")
+            try:
+                songs.import_file(store, f, move=False)
+                added += 1
+                done.add(sig)
+            except Exception as e:
+                errors.append({"file": f.name, "error": str(e)})
+                if isinstance(e, ValueError):
+                    done.add(sig)  # ugyldig fil: prøv ikke igen og igen
+        if todo:
+            store.db["imported"] = sorted(done)
+            store.save_db()
+        if added or who == "admin":
+            store.audit(who, f"importmappe scannet: {added} nye", "", ip)
+        return {"found": len(files), "added": added, "skipped": len(files) - len(todo), "errors": errors}
+
     @app.post("/api/admin/import/scan")
     def scan_import(request: Request):
         need_admin(request)
         ip = ip_of(request)
+        return jobs.submit("import", "scan", lambda progress: scan_folder(progress, "admin", ip))
 
-        def work(progress):
-            files = sorted(p for p in cfg.import_dir.rglob("*") if p.is_file() and p.suffix.lower() in songs.EXTS)
-            done = set(store.db.get("imported", []))
-            todo = []
-            for f in files:
-                st = f.stat()
-                sig = f"{f.relative_to(cfg.import_dir)}|{st.st_size}|{int(st.st_mtime)}"
-                if sig not in done:
-                    todo.append((f, sig))
-            added, errors = 0, []
-            for i, (f, sig) in enumerate(todo):
-                progress(i / max(1, len(todo)), f"Henter {f.name}")
+    if cfg.auto_import_minutes > 0:
+        def auto_loop():
+            time.sleep(30)
+            while True:
                 try:
-                    songs.import_file(store, f, move=False)
-                    added += 1
-                    done.add(sig)
+                    jobs.submit("import", "scan", lambda progress: scan_folder(progress, "auto"))
                 except Exception as e:
-                    errors.append({"file": f.name, "error": str(e)})
-                    if isinstance(e, ValueError):
-                        done.add(sig)  # ugyldig fil: prøv ikke igen og igen
-            store.db["imported"] = sorted(done)
-            store.save_db()
-            store.audit("admin", f"importmappe scannet: {added} nye", "", ip)
-            return {"found": len(files), "added": added, "skipped": len(files) - len(todo), "errors": errors}
+                    print("Automatisk import fejlede:", e)
+                time.sleep(cfg.auto_import_minutes * 60)
 
-        return jobs.submit("import", "scan", work)
+        threading.Thread(target=auto_loop, daemon=True, name="auto-import").start()
 
     # ------------------------------------------------------------------ admin: drift
     @app.get("/api/admin/health")

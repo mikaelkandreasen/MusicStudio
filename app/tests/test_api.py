@@ -171,3 +171,22 @@ def test_take_offset_alignment(admin, cfg):
     out = out if out.ndim == 1 else out.mean(1)
     onset = int(np.argmax(np.abs(out) > 0.02 * np.max(np.abs(out))))
     assert onset / sr * 1000 < 60, f"stemmen starter {onset / sr * 1000:.0f} ms inde, burde starte næsten straks"
+
+
+def test_import_skips_fragments_and_fresh_files(cfg, media):
+    import dataclasses, shutil, os, time as t
+    from fastapi.testclient import TestClient
+    from studio import main
+    c2 = dataclasses.replace(cfg, import_min_age_s=90)
+    app = main.create_app(c2)
+    with TestClient(app, base_url="http://testserver") as c:
+        c.headers.update(H)
+        c.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+        old = t.time() - 600
+        for name in ("Band - Klar.mp4", "Band - Ny.mp4", "Band - Halv.f137.mp4"):
+            p = c2.import_dir / name
+            shutil.copy(media / "Video Sang.mp4", p)
+        for name in ("Band - Klar.mp4", "Band - Halv.f137.mp4"):
+            os.utime(c2.import_dir / name, (old, old))
+        j = wait_job(c, c.post("/api/admin/import/scan").json())
+        assert j["status"] == "done" and j["result"]["added"] == 1 and j["result"]["found"] == 1

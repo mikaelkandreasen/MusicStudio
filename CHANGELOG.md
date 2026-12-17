@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.1.7 – 17. december 2026
+- Valgfri MeTube-tjeneste i stacken (`COMPOSE_PROFILES=metube`), der deler importmappe med studiet.
+- Automatisk import af nye sange hvert 5. minut; halvt hentede filer (`.f137.mp4`, `.part`) og filer under 90 sekunder gamle springes over.
+- Link til MeTube under Voksen, Sange.
+
 ## 0.1.6 – 17. december 2026
 - Ny valgfri indstilling `IMPORT_DIR`: monterer en mappe fra serveren (kun læsning) som importmappe, fx en anden containers sangmappe.
 - Entrypoint stopper ikke længere, hvis en skrivebeskyttet mappe ikke kan få nyt ejerskab.

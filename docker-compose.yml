@@ -5,7 +5,7 @@ name: music-studio
 services:
   app:
     build: ./app
-    image: music-studio-app:${VERSION:-0.1.6}
+    image: music-studio-app:${VERSION:-0.1.7}
     restart: unless-stopped
     environment:
       STUDIO_DATA: /data
@@ -14,6 +14,8 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       COOKIE_SECURE: "1"
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
+      AUTO_IMPORT_MINUTES: ${AUTO_IMPORT_MINUTES:-5}
+      METUBE_URL: ${METUBE_URL:-}
     volumes:
       - ${DATA_DIR:-/srv/music-studio}:/data
       # Valgfri mappe med sange (kun læseadgang). Sæt IMPORT_DIR til en mappe på nuc14,
@@ -46,9 +48,27 @@ services:
       - caddy_config:/config
     networks: [studio]
 
+  # Valgfri: MeTube henter karaokevideoer fra nettet til importmappen, og studiet henter dem selv derfra.
+  # Slå til ved at sætte COMPOSE_PROFILES=metube (og METUBE_URL, så der kommer et link under Voksen, Sange).
+  metube:
+    profiles: ["metube"]
+    image: ghcr.io/alexta69/metube:latest
+    restart: unless-stopped
+    environment:
+      DOWNLOAD_DIR: /downloads
+      STATE_DIR: /config
+      OUTPUT_TEMPLATE: "%(title)s.%(ext)s"
+      DEFAULT_THEME: auto
+    ports:
+      - "${METUBE_PORT:-8081}:8081"
+    volumes:
+      - ${IMPORT_DIR:-/srv/music-studio/import}:/downloads
+      - metube_config:/config
+    networks: [studio]
+
   backup:
     build: ./backup
-    image: music-studio-backup:${VERSION:-0.1.6}
+    image: music-studio-backup:${VERSION:-0.1.7}
     restart: unless-stopped
     environment:
       BACKUP_HOUR: ${BACKUP_HOUR:-3}
@@ -70,3 +90,4 @@ networks:
 volumes:
   caddy_data:
   caddy_config:
+  metube_config:

@@ -34,6 +34,9 @@ Ved hver push til `main` kører Actions: tests, derefter bygges to Docker-pakker
 ## Sange fra en anden container eller mappe
 Sæt `IMPORT_DIR` i Dockhand til den mappe på nuc14, hvor sangene ligger (samme sti, som den anden container bruger som bind mount). Mappen vises i studiet som importmappen, kun med læseadgang. Under Voksen, Sange trykker du "Hent fra importmappen". Studiet kopierer filerne og ændrer ikke originalerne. Ligger sangene på nuc10, skal mappen først gøres tilgængelig på nuc14 (fx NFS eller SMB-deling monteret på nuc14), eller kopieres derover én gang.
 
+## MeTube på samme server (valgfri)
+Sæt i Dockhand: `COMPOSE_PROFILES=metube` og `METUBE_URL=http://<nuc14-ip>:8081`, og redeploy. Så starter MeTube ved siden af studiet og lægger sine videoer i importmappen (`IMPORT_DIR`). Studiet kigger i mappen hvert 5. minut (`AUTO_IMPORT_MINUTES`) og henter nye sange af sig selv. Filer, der stadig hentes eller er under 90 sekunder gamle, springes over. Under Voksen, Sange vises et link til MeTube. MeTube har ingen login, så brug den kun på hjemmenetværket. Vælg mp4 som format i MeTube, og giv gerne filen formen `Kunstner - Titel`. Originalerne i MeTubes mappe bliver liggende, så sangene fylder dobbelt.
+
 ## Jottacloud-backup (valgfri)
 På en pc med rclone: `rclone config`, nyt remote af typen `jottacloud`, log ind med token fra Jottacloud. Kopiér den fil, der oprettes (`rclone.conf`), til serveren, fx `/opt/music-studio/rclone.conf`. Sæt så i Dockhand: `RCLONE_CONF=/opt/music-studio/rclone.conf` og `BACKUP_REMOTE=<remote>:music-studio`. Backuppen er ikke krypteret (bevidst valg). Test gendannelse efter `docs/GENDANNELSE.md`.
 

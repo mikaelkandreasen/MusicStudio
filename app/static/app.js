@@ -470,7 +470,8 @@ async function adminSongs(body) {
   }
   let tm; q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(load, 200); });
   body.replaceChildren(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => fileIn.click() }, "Læg sange ind"), scan, fileIn), prog,
-    h("div", { class: "hint", style: "margin:14px 0" }, "Videofiler (mp4) med tekst kan lægges direkte ind. Lyden bruges som musik, og videoen vises, når der synges."), q, list);
+    h("div", { class: "hint", style: "margin:14px 0" }, "Videofiler (mp4) med tekst kan lægges direkte ind. Lyden bruges som musik, og videoen vises, når der synges.",
+      S.cfg.metube_url ? [" Hent nye sange med ", h("a", { href: S.cfg.metube_url, target: "_blank", rel: "noopener" }, "MeTube"), ". De dukker op her af sig selv om få minutter."] : null), q, list);
   await load();
 }
 

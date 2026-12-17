@@ -1,0 +1,86 @@
+# Ændringslog
+
+## 0.6.1 – 17. december 2026
+- Log ud ligger nu i topbjælken, så længe man er logget ind som admin. Versionen står i sidefoden, og under Admin, Version står hele ændringsloggen.
+- Overblik opdaterer sig selv hvert 30. sekund, advarer ved 85 og 95 procent fuld disk, viser status for backup med tekst og viser de seneste fejl fra loggen.
+- Ny knap Tag backup nu under Overblik. Backup-tjenesten tjekker hvert 20. sekund, om der er bestilt en, og tager ellers sin natlige backup som før.
+- Valgfri oprydning af MeTube: sæt `IMPORT_CLEANUP_HOURS` (fx 24), så sletter studiet én gang i døgnet MeTube-filer, som det allerede har hentet ind og som er mindst så gamle. Det gælder kun undermappen `metube` i importmappen. Knappen Ryd MeTube-mappen nu findes under Overblik, når oprydningen er slået til. Slået fra som standard.
+- Rettet: tallene ved Genre, Type og mapperne tæller nu ud fra de andre valg (søgning, mappe, genre, type), så de passer til listen. Bogstavknapperne viser kun de bogstaver, der findes i udvalget, og valg uden sange er gråede ud.
+- MeTube henter nu til undermappen `metube` i importmappen. Opret den én gang på serveren (se README).
+
+## 0.6.0 – 17. december 2026
+- Ny type på hver sang: Karaoke, Original, Cover eller Lyrics. Typen vises som mærke på sangen, kan sættes under Admin, Sange og gættes ved import ud fra filnavnet (karaoke, lyrics, cover).
+- Sangvalget (både Optag og Syng med) kan filtreres på type og sorteres efter type.
+- CSV: ny kolonne type, og kolonnen for mapper hedder nu mappe (mapper og Foreslået mappe læses stadig). Mangler filen kolonnen tag, matcher studiet sangen på titlen. Står titlen flere gange, springes rækken over og kræver tag.
+- Karaokeprofil: under Admin, Profiler kan en profil sættes til Kun karaoke. Den ser kun sangvalget og Syng med, uden optagelse, effekter, beats og Mine sange. Serveren afviser også optagelser og beats fra en karaokeprofil. Knappen Giv alle funktioner slår det fra igen.
+- Mapper kan kun laves, omdøbes og slettes af en admin, og kun en admin lægger sange i mapper. Profiler kan se og filtrere på mapper.
+- Voksen hedder nu Admin overalt.
+- Touch: større tryk-flader (mindst 48 px), store skydere og felter, ingen hover-afhængighed, ingen utilsigtet zoom, bedre brug af tablet og liggende telefon, og skærmen holdes tændt under optagelse, syng med og beats.
+
+## 0.5.1 – 17. december 2026
+- Dockhand: stakken henter nu færdige images fra GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`, tag `latest`) og bygger ikke selv. Tryk Update i stedet for Redeploy efter en push.
+- Ny fil `docker-compose.build.yml` til at bygge lokalt, hvis det skulle blive nødvendigt. Actions kontrollerer begge compose-opsætninger.
+- Nyt valgfrit `APP_VERSION` til at fastholde en bestemt version. Standard er latest.
+
+## 0.5.0 – 17. december 2026
+- Masseopdatering med CSV: Voksen, Sange har to nye knapper. Hent alle sange som CSV giver en fil, der åbner i Excel (semikolon, UTF-8). Ret i filen, og vælg Opdatér fra CSV.
+- Hver række har kolonnen tag, som er sangens id. Studiet bruger tagget til at finde den rigtige sang, også hvis titlen ændres. Kolonnerne titel, kunstner, genre, mapper (flere skilles med |), toneart og dur_mol kan rettes. Varighed og fil er kun til læsning.
+- Før noget gemmes, vises en forhåndsvisning med alle ændringer, nye mapper og fejl. Rækker med ukendt tag, ukendt genre eller ukendt toneart springes over. Tomme celler tømmer genre, kunstner og mapper. En tom titel ændrer ikke titlen.
+
+## 0.4.0 – 17. december 2026
+- Farveskift: knappen Farve i toppen skifter mellem navy og grøn (RAL 6020 og 6018), efter SAEM-designet. Valget huskes i browseren og virker i både lys og mørk tilstand.
+- Fuld skærm: knappen i toppen skifter til fuld skærm og tilbage (skjult i browsere, der ikke understøtter det).
+- Mapper: alle profiler kan lave mapper og lægge sange i dem med knappen Mapper ved hver sang. Mappen kan omdøbes og slettes af den, der lavede den, eller af en voksen. Sangene bliver i studiet, når en mappe slettes.
+- Søgning og sortering: søg på titel, kunstner og genre, sortér efter titel, kunstner, genre eller nyeste, og filtrér på genre og mappe. Listen deles op under kunstner eller genre, og bogstav-knapperne følger sorteringen. Valget huskes.
+- Genre: nyt felt på hver sang (Pop, Rock, Metal, Klassisk, Hiphop, Country, Jazz, Dance, Disco, Børnesange, Julesange, Musical, Dansk, Andet). Voksne sætter den under Voksen, Sange. Findes der en genre i filens egne oplysninger, bruges den ved import, når den kan genkendes.
+- Logoet i toppen vises nu også i lys tilstand.
+
+## 0.3.0 – 17. december 2026
+- Nyt: Lav et beat. Man vælger et tempo, synger til et klik (først fire indtællingsklik) og trykker Stop. Studiet finder toneart ud fra stemmen og vælger de akkordrækker, der passer bedst.
+- Otte beat-forslag at høre sammen med stemmen: Pop, Dance, Hiphop, Ballade, Lo-fi, Rock, Disco og Trap. Beatene er syntetiske og lyder som en demo.
+- Det valgte beat bliver til en sang i sangoversigten, så den kan synges igen. Auto-Tune bruger den fundne toneart, og de 16 stemmer og 10 musikvalg virker oven på beatet.
+
+## 0.2.0 – 17. december 2026
+- Musikvideoer med sangstemme kan synges med: videoen vises, mens man synger.
+- Nyt valg på optagesiden: Med original (man hører sangeren) eller Kun musik (sangstemmen dæmpes). Valget følger sangen ind i den færdige mix.
+- Kun musik fjerner det, der ligger i midten af stereobilledet, og beholder bassen. Det virker bedst på pop og rock i stereo, og efterlader rester af stemmen på nogle sange. Mono-filer afvises. Lydfiler, der allerede er uden stemme, skal bruge Med original.
+
+## 0.1.9 – 17. december 2026
+- 10 nye stemmer: Kirkekor, Bjergtop, Dyb monster, Egern, Gammel telefon, Gammel radio, Stadion, Drømmende, Tre stemmer (harmoni) og Opera.
+- 10 valg til musikken: Som den er, Stor sal, Ekstra bas, Under vand, Lille radio, Lo-fi, Bred lyd, Stemmen i front (musikken dukker), Toneart ned og Toneart op (Auto-Tune følger med).
+- Resultat og afspiller ligger nu øverst på siden, og siden ruller derop, når man vælger noget nyt.
+
+## 0.1.8 – 17. december 2026
+- Rettet: tallet fra nedtællingen (1) blev stående over videoen under optagelse. Elementer med `hidden` blev vist, fordi stilen satte `display`. Nu skjules de altid.
+
+## 0.1.7 – 17. december 2026
+- Valgfri MeTube-tjeneste i stacken (`COMPOSE_PROFILES=metube`), der deler importmappe med studiet.
+- Automatisk import af nye sange hvert 5. minut; halvt hentede filer (`.f137.mp4`, `.part`) og filer under 90 sekunder gamle springes over.
+- Link til MeTube under Voksen, Sange.
+
+## 0.1.6 – 17. december 2026
+- Ny valgfri indstilling `IMPORT_DIR`: monterer en mappe fra serveren (kun læsning) som importmappe, fx en anden containers sangmappe.
+- Entrypoint stopper ikke længere, hvis en skrivebeskyttet mappe ikke kan få nyt ejerskab.
+
+## 0.1.5 – 17. december 2026
+- Caddy: spring Caddys egen DNS-propagationstest over (`propagation_timeout -1`, 30 sekunders ventetid). Rettet fejlen "timed out waiting for record to fully propagate" på nuc14.
+
+## 0.1.4 – 17. december 2026
+- Sikkerhed: backup-containeren bruger nu `rclone/rclone:1.76` (før 1.68). Siden 1.68 er der rettet en lang række sikkerhedsfejl i rclone og i Go, som rclone er bygget med.
+
+## 0.1.3 – 16. december 2026
+- Caddy bygges ikke længere på serveren (xcaddy fejlede i Dockhand). Der bruges det færdige image `ghcr.io/caddybuilds/caddy-cloudflare:2`. Pakkebygningen på GitHub omfatter kun app og backup.
+
+## 0.1.2 – 16. december 2026
+- Rettet: `pyworld` kræver `pkg_resources`, som mangler i nyere setuptools. `setuptools<81` er nu fastsat, så både tests på GitHub og Docker-imaget kan starte.
+
+## 0.1.1 – 16. december 2026
+- GitHub Actions: tests ved hver push, Docker-pakker (app, caddy, backup) til GitHub Packages og automatisk udgivelse med zip, når `VERSION` er hævet.
+
+## 0.1.0 – 16. december 2026
+Første version til test med et barn.
+- Børneflow: vælg profil, vælg sang, optag med nedtælling, vælg stemme, lyt, gem, hent.
+- Auto-Tune bagefter optagelsen (rå stemme gemmes uændret): Natural, Popstjerne, Robot, T-Pain, Rumvæsen og Ren stemme.
+- Syng med uden optagelse. Mine sange og familiens sange.
+- Voksen: login, profiler, sange (upload, importmappe, omdøb med filnavn, toneart), mikrofonvalg (også to mikrofoner), synk-justering, log, overblik, skift adgangskode.
+- HTTPS via Caddy og Cloudflare DNS-01 (ingen lyd gennem Cloudflare). Nattelig backup med valgfri kopi til Jottacloud.

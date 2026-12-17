@@ -205,9 +205,9 @@ class Store:
             res.sort(key=lambda s: (fold(s.get("title", "")), fold(s.get("artist", ""))))
         return res
 
-    def letters(self, sort: str = "title") -> list[str]:
+    def letters(self, sort: str = "title", pool: list[dict] | None = None) -> list[str]:
         out = set()
-        for s in self.songs.values():
+        for s in (self.songs.values() if pool is None else pool):
             f = fold(s.get("artist", "") if sort == "artist" else s.get("title", ""))[:1]
             out.add(f.upper() if f.isalpha() else "#")
         return sorted(out)

@@ -1,5 +1,13 @@
 # Ændringslog
 
+## 0.6.1 – 17. december 2026
+- Log ud ligger nu i topbjælken, så længe man er logget ind som admin. Versionen står i sidefoden, og under Admin, Version står hele ændringsloggen.
+- Overblik opdaterer sig selv hvert 30. sekund, advarer ved 85 og 95 procent fuld disk, viser status for backup med tekst og viser de seneste fejl fra loggen.
+- Ny knap Tag backup nu under Overblik. Backup-tjenesten tjekker hvert 20. sekund, om der er bestilt en, og tager ellers sin natlige backup som før.
+- Valgfri oprydning af MeTube: sæt `IMPORT_CLEANUP_HOURS` (fx 24), så sletter studiet én gang i døgnet MeTube-filer, som det allerede har hentet ind og som er mindst så gamle. Det gælder kun undermappen `metube` i importmappen. Knappen Ryd MeTube-mappen nu findes under Overblik, når oprydningen er slået til. Slået fra som standard.
+- Rettet: tallene ved Genre, Type og mapperne tæller nu ud fra de andre valg (søgning, mappe, genre, type), så de passer til listen. Bogstavknapperne viser kun de bogstaver, der findes i udvalget, og valg uden sange er gråede ud.
+- MeTube henter nu til undermappen `metube` i importmappen. Opret den én gang på serveren (se README).
+
 ## 0.6.0 – 17. december 2026
 - Ny type på hver sang: Karaoke, Original, Cover eller Lyrics. Typen vises som mærke på sangen, kan sættes under Admin, Sange og gættes ved import ud fra filnavnet (karaoke, lyrics, cover).
 - Sangvalget (både Optag og Syng med) kan filtreres på type og sorteres efter type.

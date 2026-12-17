@@ -232,20 +232,25 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         if sort not in ("title", "artist", "genre", "type", "new"):
             sort = "title"
         res = store.search_songs(q, letter, sort, genre, folder, type)
+        # Tallene i valgene tæller ud fra alle de ANDRE valg (søgning, mappe, genre, type), så de passer til listen
         tc: dict[str, int] = {}
-        for s in store.songs.values():
+        for s in store.search_songs(q, letter, sort, genre, folder, ""):
             tc[s.get("type") or "-"] = tc.get(s.get("type") or "-", 0) + 1
         gc: dict[str, int] = {}
-        fc: dict[str, int] = {}
         for s in store.songs.values():
-            gc[s.get("genre") or "-"] = gc.get(s.get("genre") or "-", 0) + 1
+            gc.setdefault(s.get("genre") or "-", 0)
+        for s in store.search_songs(q, letter, sort, "", folder, type):
+            gc[s.get("genre") or "-"] += 1
+        fc: dict[str, int] = {}
+        for s in store.search_songs(q, letter, sort, genre, "", type):
             for f in s.get("folders") or []:
                 fc[f] = fc.get(f, 0) + 1
+        alltypes = {s.get("type") or "-" for s in store.songs.values()}
         order = {g: i for i, g in enumerate(songs.GENRES)}
         return {
-            "songs": [song_view(s) for s in res], "letters": store.letters(sort), "total": len(store.songs),
+            "songs": [song_view(s) for s in res], "letters": store.letters(sort, store.search_songs(q, "", sort, genre, folder, type)), "total": len(store.songs),
             "genres": [{"name": g, "count": c} for g, c in sorted(gc.items(), key=lambda x: (x[0] == "-", order.get(x[0], 99)))],
-            "types": [{"name": k, "count": tc[k]} for k in [*songs.TYPES, "-"] if k in tc],
+            "types": [{"name": k, "count": tc.get(k, 0)} for k in [*songs.TYPES, "-"] if k in alltypes],
             "folders": [{"id": f["id"], "name": f["name"], "owner": f.get("owner", ""), "count": fc.get(f["id"], 0)} for f in sorted(store.folders(), key=lambda f: f["name"].lower())],
         }
 
@@ -529,6 +534,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
                 continue  # filen er måske stadig ved at blive hentet
             files.append(p)
         done = set(store.db.get("imported", []))
+        ok_sigs = set(store.db.get("imported_ok", []))
         todo = []
         for f in files:
             st = f.stat()
@@ -542,16 +548,63 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
                 songs.import_file(store, f, move=False)
                 added += 1
                 done.add(sig)
+                ok_sigs.add(sig)
             except Exception as e:
                 errors.append({"file": f.name, "error": str(e)})
                 if isinstance(e, ValueError):
                     done.add(sig)  # ugyldig fil: prøv ikke igen og igen
         if todo:
             store.db["imported"] = sorted(done)
+            store.db["imported_ok"] = sorted(ok_sigs)
             store.save_db()
         if added or who == "admin":
             store.audit(who, f"importmappe scannet: {added} nye", "", ip)
         return {"found": len(files), "added": added, "skipped": len(files) - len(todo), "errors": errors}
+
+    CLEAN_STATE = {"at": None, "deleted": 0, "errors": 0, "last_error": ""}
+
+    def cleanup_metube(who: str = "system", ip: str = ""):
+        """Sletter kun filer i importmappens undermappe metube, som studiet allerede har hentet ind og som er mindst IMPORT_CLEANUP_HOURS gamle."""
+        hours = cfg.import_cleanup_hours
+        res = {"enabled": hours > 0, "deleted": 0, "errors": 0}
+        if hours <= 0:
+            return res
+        base = cfg.import_dir / "metube"
+        if not base.is_dir():
+            return res
+        base_r = base.resolve()
+        ok = set(store.db.get("imported_ok", []))
+        cutoff = time.time() - hours * 3600
+        for p in sorted(base.rglob("*")):
+            try:
+                if p.is_symlink() or not p.is_file() or p.suffix.lower() not in songs.EXTS or FRAGMENT.search(p.name):
+                    continue
+                if not p.resolve().is_relative_to(base_r):
+                    continue
+                st = p.stat()
+                if max(st.st_mtime, st.st_ctime) > cutoff:
+                    continue
+                sig = f"{p.relative_to(cfg.import_dir)}|{st.st_size}|{int(st.st_mtime)}"
+                if sig not in ok:
+                    continue
+                p.unlink()
+                ok.discard(sig)
+                res["deleted"] += 1
+            except OSError as e:
+                res["errors"] += 1
+                CLEAN_STATE["last_error"] = str(e)[:200]
+        if res["deleted"]:
+            store.db["imported_ok"] = sorted(ok)
+            store.save_db()
+        CLEAN_STATE.update(at=time.time(), deleted=res["deleted"], errors=res["errors"])
+        if res["deleted"] or who == "admin":
+            store.audit(who, f"metube-mappe ryddet: {res['deleted']} filer slettet", "", ip)
+        return res
+
+    @app.post("/api/admin/import/cleanup")
+    def import_cleanup(request: Request):
+        need_admin(request)
+        return cleanup_metube("admin", ip_of(request))
 
     @app.post("/api/admin/import/scan")
     def scan_import(request: Request):
@@ -562,11 +615,19 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     if cfg.auto_import_minutes > 0:
         def auto_loop():
             time.sleep(30)
+            last_clean = 0.0
             while True:
                 try:
                     jobs.submit("import", "scan", lambda progress: scan_folder(progress, "auto"))
                 except Exception as e:
                     print("Automatisk import fejlede:", e)
+                try:
+                    if cfg.import_cleanup_hours > 0 and time.time() - last_clean >= 86400:
+                        time.sleep(60)  # lad scanningen blive færdig først
+                        cleanup_metube("system")
+                        last_clean = time.time()
+                except Exception as e:
+                    print("Oprydning fejlede:", e)
                 time.sleep(cfg.auto_import_minutes * 60)
 
         threading.Thread(target=auto_loop, daemon=True, name="auto-import").start()
@@ -591,7 +652,23 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "counts": {"profiles": len(store.profiles()), "songs": len(store.songs), "projects": len(store.projects)},
             "backup": last, "backup_count": len(backs), "ffmpeg": ff,
             "import_dir_files": sum(1 for p in cfg.import_dir.rglob("*") if p.is_file()),
+            "cleanup": {"hours": cfg.import_cleanup_hours, **CLEAN_STATE},
+            "backup_pending": (cfg.state / "backup.now").exists(),
+            "errors": [e for e in store.read_audit(200) if "fejl" in e.get("action", "").lower()][-5:],
         }
+
+    @app.post("/api/admin/backup/now")
+    def backup_now(request: Request):
+        need_admin(request)
+        (cfg.state / "backup.now").write_text(str(int(time.time())))
+        store.audit("admin", "manuel backup bestilt", "", ip_of(request))
+        return {"ok": True}
+
+    @app.get("/api/admin/changelog")
+    def changelog(request: Request):
+        need_admin(request)
+        p = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+        return {"version": config.VERSION, "text": p.read_text(encoding="utf-8") if p.exists() else ""}
 
     @app.get("/api/admin/log")
     def admin_log(request: Request):

@@ -17,11 +17,14 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-2048}
       AUTO_IMPORT_MINUTES: ${AUTO_IMPORT_MINUTES:-5}
       METUBE_URL: ${METUBE_URL:-}
+      IMPORT_CLEANUP_HOURS: ${IMPORT_CLEANUP_HOURS:-0}
     volumes:
       - ${DATA_DIR:-/srv/music-studio}:/data
       # Valgfri mappe med sange (kun læseadgang). Sæt IMPORT_DIR til en mappe på nuc14,
       # fx den mappe en anden container bruger. Studiet kopierer, og rører ikke originalerne.
       - ${IMPORT_DIR:-/srv/music-studio/import}:/data/import:ro
+      # Kun undermappen metube kan studiet rydde op i (IMPORT_CLEANUP_HOURS), resten er skrivebeskyttet.
+      - ${IMPORT_DIR:-/srv/music-studio/import}/metube:/data/import/metube
     networks: [studio]
     deploy:
       resources:
@@ -63,7 +66,7 @@ services:
     ports:
       - "${METUBE_PORT:-8081}:8081"
     volumes:
-      - ${IMPORT_DIR:-/srv/music-studio/import}:/downloads
+      - ${IMPORT_DIR:-/srv/music-studio/import}/metube:/downloads
       - metube_config:/config
     networks: [studio]
 

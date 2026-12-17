@@ -26,12 +26,21 @@ do_backup() {
   fi
 }
 
+POLL="${BACKUP_POLL:-20}"
 if [ "${BACKUP_ON_START:-0}" = "1" ]; then do_backup; fi
+# Kører natten efter BACKUP_HOUR én gang om dagen, og straks hvis admin trykker "Tag backup nu"
+# (appen lægger filen state/backup.now). Ved opstart efter timen venter vi til næste nat.
+last_run=""
+[ "$(date +%H | sed 's/^0//')" -ge "$HOUR" ] && last_run=$(date +%Y%m%d)
 while true; do
-  now=$(date +%s)
-  next=$(date -d "$(date +%Y-%m-%d) $(printf %02d "$HOUR"):00:00" +%s 2>/dev/null || echo 0)
-  [ "$next" -le "$now" ] && next=$((next + 86400))
-  [ "$next" -le "$now" ] && next=$((now + 86400))
-  sleep $((next - now))
-  do_backup
+  if [ -f "$D/state/backup.now" ]; then
+    rm -f "$D/state/backup.now"
+    do_backup
+  fi
+  today=$(date +%Y%m%d)
+  if [ "$(date +%H | sed 's/^0//')" -ge "$HOUR" ] && [ "$last_run" != "$today" ]; then
+    last_run=$today
+    do_backup
+  fi
+  sleep "$POLL"
 done

@@ -411,3 +411,83 @@ def test_karaoke_profile_cannot_record(admin):
     assert admin.patch(f"/api/admin/profiles/{k['id']}", json={"name": "Karla 2"}).json()["karaoke"] is True
     assert admin.patch(f"/api/admin/profiles/{k['id']}", json={"name": "Karla 2", "karaoke": False}).json()["karaoke"] is False
     assert admin.post("/api/projects", json={"song_id": song["id"]}, headers=HK).status_code == 200
+
+
+def test_metube_cleanup_only_deletes_imported_old_files(media, cfg, monkeypatch):
+    import dataclasses, os, shutil
+    from fastapi.testclient import TestClient
+    from studio import main
+    c2 = dataclasses.replace(cfg, import_cleanup_hours=24, session_hours=100)
+    with TestClient(main.create_app(c2), base_url="http://testserver") as c:
+        c.headers.update(H)
+        c.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+        mdir = c2.import_dir / "metube"
+        mdir.mkdir(parents=True, exist_ok=True)
+        old, young, other = mdir / "Gammel - Sang.mp4", mdir / "Ung - Sang.mp4", c2.import_dir / "Uden for - Sang.mp4"
+        for f in (old, young, other):
+            shutil.copy(media / "Video Sang.mp4", f)
+        past = time.time() - 3 * 86400
+        os.utime(old, (past, past))
+        os.utime(other, (past, past))
+        (mdir / "ny.mp4.part").write_text("x")
+        assert c.post("/api/admin/import/cleanup").json()["deleted"] == 0  # intet er hentet ind endnu
+        assert old.exists()
+        j = wait_job(c, c.post("/api/admin/import/scan").json())
+        assert j["result"]["added"] >= 2
+        assert c.post("/api/admin/import/cleanup").json()["deleted"] == 0  # for nye (ctime), selv om mtime er gammel
+        assert old.exists() and young.exists()
+        real = time.time
+        monkeypatch.setattr(time, "time", lambda: real() + 25 * 3600)
+        r = c.post("/api/admin/import/cleanup").json()
+        monkeypatch.setattr(time, "time", real)
+        assert r["deleted"] == 2 and not old.exists() and not young.exists()
+        assert other.exists() and (mdir / "ny.mp4.part").exists()
+        h = c.get("/api/admin/health").json()
+        assert h["cleanup"]["hours"] == 24 and h["cleanup"]["deleted"] == 2
+        # slået fra: intet slettes
+    with TestClient(main.create_app(cfg), base_url="http://testserver") as c:
+        c.headers.update(H)
+        c.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+        assert c.post("/api/admin/import/cleanup").json()["enabled"] is False
+
+
+def test_backup_now_changelog_and_version_sync(admin, cfg):
+    from pathlib import Path
+    assert admin.post("/api/admin/backup/now").status_code == 200
+    assert (cfg.state / "backup.now").exists()
+    assert admin.get("/api/admin/health").json()["backup_pending"] is True
+    r = admin.get("/api/admin/changelog").json()
+    ver = r["version"]
+    assert f"## {ver}" in r["text"]
+    root = Path(__file__).resolve().parents[2]
+    if (root / "CHANGELOG.md").exists():
+        assert (root / "CHANGELOG.md").read_text() == r["text"]
+        assert (root / "VERSION").read_text().strip() == ver
+    admin.post("/api/admin/logout")
+    assert admin.post("/api/admin/backup/now").status_code == 401
+    assert admin.get("/api/admin/changelog").status_code == 401
+
+
+def test_facet_counts_follow_other_filters(admin, tmp_path):
+    ids = {}
+    for name, g, t in [("A - Et.wav", "Pop", "Original"), ("B - To.wav", "Pop", "Karaoke"), ("C - Tre.wav", "Rock", "Original"), ("D - Fire.wav", "Musical", "Original")]:
+        import numpy as np, soundfile as sf
+        p = tmp_path / name
+        sf.write(p, (np.sin(2 * np.pi * 330 * np.arange(44100 * 4) / 44100) * 0.1).astype("float32"), 44100)
+        sid = upload_song(admin, p).json()["id"]
+        admin.patch(f"/api/admin/songs/{sid}", json={"genre": g, "type": t})
+        ids[g + t] = sid
+    f = admin.post("/api/folders", json={"name": "Mix"}).json()
+    admin.put(f"/api/songs/{ids['PopKaraoke']}/folders", json={"folders": [f["id"]]})
+    r = admin.get("/api/songs?genre=Pop").json()
+    assert {x["name"]: x["count"] for x in r["types"]}["Original"] == 1 and {x["name"]: x["count"] for x in r["types"]}["Karaoke"] == 1
+    g = {x["name"]: x["count"] for x in r["genres"]}
+    assert g["Pop"] == 2 and g["Rock"] == 1 and g["Musical"] == 1  # genretal følger typen, ikke genren
+    r = admin.get("/api/songs?type=Original").json()
+    g = {x["name"]: x["count"] for x in r["genres"]}
+    assert g["Pop"] == 1 and g["Rock"] == 1 and g["Musical"] == 1
+    r = admin.get("/api/songs?genre=Rock&type=Original").json()
+    assert {x["name"]: x["count"] for x in r["genres"]}["Musical"] == 1 and {x["name"]: x["count"] for x in r["types"]}["Karaoke"] == 0
+    assert r["letters"] == ["T"] and [x["count"] for x in r["folders"] if x["id"] == f["id"]] == [0]
+    r = admin.get("/api/songs?genre=Pop&type=Karaoke").json()
+    assert [x["count"] for x in r["folders"] if x["id"] == f["id"]] == [1]

@@ -79,7 +79,12 @@ function renderTop() {
   who.replaceChildren(...(S.profile ? [dot(S.profile.color), S.profile.name] : []));
   document.getElementById("switch").hidden = !S.profile;
   document.getElementById("adminlink").textContent = S.admin ? "Admin (logget ind)" : "Admin";
+  document.getElementById("logout").hidden = !S.admin;
+  const foot = document.getElementById("foot");
+  if (foot && S.cfg) foot.replaceChildren("Familiens musikstudie · version " + S.cfg.version, ...(S.admin ? [" · ", h("a", { href: "#/admin/om" }, "Ændringslog")] : []));
 }
+async function adminLogout() { await api("/admin/logout", { method: "POST" }); S.cfg = null; location.hash = "#/home"; await loadConfig(); renderTop(); toast("Du er logget ud af admin"); }
+document.getElementById("logout").addEventListener("click", adminLogout);
 document.getElementById("switch").addEventListener("click", () => { S.profile = null; LS.set("profile", null); renderTop(); location.hash = "#/"; });
 
 const routes = [];
@@ -215,9 +220,9 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
         h("button", { onclick: () => { const nm = h("input", { type: "text", value: cur.name, maxlength: 40, "aria-label": "Nyt navn" }); folderTools.replaceChildren(nm, h("button", { class: "primary", onclick: async () => { try { await api("/folders/" + cur.id, { method: "PATCH", json: { name: nm.value } }); folderTools.replaceChildren(); load(); } catch (e) { toast(e.message, true); } } }, "Gem navn"), h("button", { onclick: () => load() }, "Fortryd")); nm.focus(); } }, "Omdøb"),
         h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet mappen “${cur.name}”? Sangene bliver i studiet.`)) { try { await api("/folders/" + cur.id, { method: "DELETE" }); st.folder = ""; save(); folderTools.replaceChildren(); load(); } catch (e) { toast(e.message, true); } } } }, "Slet mappen"));
     } else if (!cur && !folderTools.querySelector("input")) folderTools.replaceChildren();
-    genreSel.replaceChildren(h("option", { value: "" }, "Alle genrer"), ...r.genres.map((g) => h("option", { value: g.name === "-" ? "-" : g.name, selected: st.genre === g.name }, `${g.name === "-" ? "Uden genre" : g.name} (${g.count})`)));
+    genreSel.replaceChildren(h("option", { value: "" }, "Alle genrer"), ...r.genres.map((g) => h("option", { value: g.name === "-" ? "-" : g.name, selected: st.genre === g.name, disabled: g.count === 0 && st.genre !== g.name }, `${g.name === "-" ? "Uden genre" : g.name} (${g.count})`)));
     genreSel.value = st.genre;
-    typeSel.replaceChildren(h("option", { value: "" }, "Alle typer"), ...r.types.map((g) => h("option", { value: g.name, selected: st.type === g.name }, `${g.name === "-" ? "Uden type" : g.name} (${g.count})`)));
+    typeSel.replaceChildren(h("option", { value: "" }, "Alle typer"), ...r.types.map((g) => h("option", { value: g.name, selected: st.type === g.name, disabled: g.count === 0 && st.type !== g.name }, `${g.name === "-" ? "Uden type" : g.name} (${g.count})`)));
     typeSel.value = st.type;
     const all = [["", "Alle"], ...r.letters.map((l) => [l, l])];
     letters.replaceChildren(...all.map(([v, t]) => h("button", { class: st.letter === v ? "on" : "", onclick: () => { st.letter = v; load(); } }, t)));
@@ -584,11 +589,11 @@ route(/^\/admin(?:\/(\w+))?$/, async (tab) => {
   await loadConfig();
   if (!S.admin) return adminLogin();
   tab = tab || "overblik";
-  const tabs = [["overblik", "Overblik"], ["sange", "Sange"], ["profiler", "Profiler"], ["mikrofon", "Mikrofon"], ["log", "Log"], ["konto", "Konto"]];
+  const tabs = [["overblik", "Overblik"], ["sange", "Sange"], ["profiler", "Profiler"], ["mikrofon", "Mikrofon"], ["log", "Log"], ["om", "Version"], ["konto", "Konto"]];
   const body = h("div");
   setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Admin"), h("h1", { text: "Styring" }),
     h("div", { class: "tabs", role: "tablist" }, tabs.map(([k, t]) => h("button", { role: "tab", class: k === tab ? "on" : "", onclick: () => (location.hash = "#/admin/" + k) }, t))), body);
-  const fn = { overblik: adminOverview, sange: adminSongs, profiler: adminProfiles, mikrofon: adminMic, log: adminLog, konto: adminAccount }[tab] || adminOverview;
+  const fn = { overblik: adminOverview, sange: adminSongs, profiler: adminProfiles, mikrofon: adminMic, log: adminLog, om: adminAbout, konto: adminAccount }[tab] || adminOverview;
   await fn(body);
 });
 
@@ -605,17 +610,54 @@ function adminLogin() {
 }
 
 async function adminOverview(body) {
-  const d = await api("/admin/health");
   const gb = (b) => (b / 1e9).toFixed(1) + " GB";
-  const rows = [
-    ["Version", d.version], ["Kørt i", Math.round(d.uptime_s / 3600) + " timer"], ["Ledig plads", `${gb(d.disk.free)} af ${gb(d.disk.total)}`],
-    ["Sange", d.counts.songs], ["Profiler", d.counts.profiles], ["Optagelser", d.counts.projects], ["ffmpeg", d.ffmpeg || "mangler"],
-    ["Seneste backup", d.backup ? `${fmtDate(d.backup.at)} (${d.backup.age_hours} timer siden, ${fmtSize(d.backup.size)})` : "Ingen backup endnu"],
-    ["Filer i importmappen", d.import_dir_files],
-  ];
-  const old = d.backup && d.backup.age_hours > 36;
-  body.replaceChildren(h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("b", { text: k }), h("span", { text: String(v) })])),
-    !d.backup || old ? h("p", { class: "hint warn", style: "margin-top:20px" }, d.backup ? "Seneste backup er mere end 36 timer gammel. Tjek backup-tjenesten." : "Der er ikke taget en backup endnu. Den første tages om natten.") : null);
+  const box = h("div");
+  body.replaceChildren(box);
+  async function draw() {
+    const d = await api("/admin/health");
+    const pct = Math.round((d.disk.used / d.disk.total) * 100);
+    const st = (txt, cls) => h("span", { class: "tag" + (cls ? " " + cls : ""), text: txt });
+    const diskTag = pct >= 95 ? st("Kritisk", "bad") : pct >= 85 ? st("Næsten fuld", "bad") : st("I orden");
+    const bk = d.backup, old = bk && bk.age_hours > 36;
+    const bkTag = !bk ? st("Ingen backup", "bad") : old ? st("For gammel", "bad") : st("I orden");
+    const cl = d.cleanup;
+    const rows = [
+      ["Version", h("span", { text: d.version })], ["Kørt i", h("span", { text: Math.round(d.uptime_s / 3600) + " timer" })],
+      ["Ledig plads", h("span", {}, `${gb(d.disk.free)} af ${gb(d.disk.total)} (${pct} % brugt) `, diskTag)],
+      ["Sange", h("span", { text: String(d.counts.songs) })], ["Profiler", h("span", { text: String(d.counts.profiles) })], ["Optagelser", h("span", { text: String(d.counts.projects) })],
+      ["ffmpeg", h("span", { text: d.ffmpeg || "mangler" })],
+      ["Seneste backup", h("span", {}, bk ? `${fmtDate(bk.at)} (${bk.age_hours} timer siden, ${fmtSize(bk.size)}) ` : "Ingen endnu ", bkTag, d.backup_pending ? st("Bestilt") : null)],
+      ["Filer i importmappen", h("span", { text: String(d.import_dir_files) })],
+      ["Oprydning af MeTube-mappen", h("span", { text: cl.hours ? `Sletter importerede filer efter ${cl.hours} timer` + (cl.at ? `. Sidst: ${fmtDate(cl.at)}, ${cl.deleted} slettet` + (cl.errors ? `, ${cl.errors} fejlede (${cl.last_error})` : "") : "") : "Slået fra" })],
+    ];
+    const warn = [];
+    if (pct >= 85) warn.push(`Disken er ${pct} % fuld. Slet gamle optagelser eller gør plads.`);
+    if (!bk) warn.push("Der er ikke taget en backup endnu. Tryk Tag backup nu.");
+    else if (old) warn.push("Seneste backup er mere end 36 timer gammel. Tjek backup-tjenesten.");
+    if (cl.errors) warn.push("Oprydningen kunne ikke slette alle filer. Tjek, at mappen metube kan skrives til (se README).");
+    box.replaceChildren(
+      h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("b", { text: k }), v])),
+      ...warn.map((w) => h("p", { class: "hint warn", style: "margin-top:16px", text: w })),
+      h("div", { class: "row", style: "margin-top:20px" },
+        h("button", { class: "primary", onclick: async () => { try { await api("/admin/backup/now", { method: "POST" }); toast("Backup er bestilt. Den tager et øjeblik."); draw(); } catch (e) { toast(e.message, true); } } }, "Tag backup nu"),
+        cl.hours ? h("button", { onclick: async () => { if (!(await confirmBox("Slet MeTube-filer, der allerede er hentet ind og er gamle nok?"))) return; try { const r = await api("/admin/import/cleanup", { method: "POST" }); toast(`${r.deleted} filer slettet`); draw(); } catch (e) { toast(e.message, true); } } }, "Ryd MeTube-mappen nu") : null),
+      d.errors.length ? h("div", {}, h("h3", { style: "margin-top:28px", text: "Seneste fejl" }), h("div", { class: "kv" }, d.errors.flatMap((e) => [h("span", { text: fmtDate(e.t) }), h("span", { text: e.action })]))) : null,
+      h("p", { class: "muted", style: "margin-top:20px", text: "Siden opdaterer sig selv hvert 30. sekund." }));
+  }
+  await draw();
+  const iv = setInterval(() => { if (location.hash.startsWith("#/admin") && !/^#\/admin\/(sange|profiler|mikrofon|log|om|konto)/.test(location.hash)) draw().catch(() => {}); }, 30000);
+  onLeave(() => clearInterval(iv));
+}
+
+async function adminAbout(body) {
+  const r = await api("/admin/changelog");
+  const els = [h("p", {}, "Version ", h("b", { text: r.version }))];
+  let ul = null;
+  for (const line of r.text.split("\n")) {
+    if (line.startsWith("## ")) { ul = null; els.push(h("h3", { style: "margin-top:26px", text: line.slice(3) })); }
+    else if (line.startsWith("- ")) { if (!ul) { ul = h("ul"); els.push(ul); } ul.append(h("li", { text: line.slice(2) })); }
+  }
+  body.replaceChildren(h("div", { style: "max-width:46em" }, ...els));
 }
 
 async function adminSongs(body) {
@@ -756,7 +798,7 @@ async function adminAccount(body) {
   const o = h("input", { type: "password", autocomplete: "current-password", id: "o" }), n = h("input", { type: "password", autocomplete: "new-password", id: "n" });
   body.replaceChildren(h("div", { style: "max-width:380px" }, h("div", { class: "field" }, h("label", { for: "o" }, "Nuværende adgangskode"), o), h("div", { class: "field" }, h("label", { for: "n" }, "Ny adgangskode (mindst 8 tegn)"), n),
     h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => { try { await api("/admin/password", { method: "POST", json: { old: o.value, new: n.value } }); toast("Adgangskoden er ændret"); o.value = n.value = ""; } catch (e) { toast(e.message, true); } } }, "Skift adgangskode"),
-      h("button", { onclick: async () => { await api("/admin/logout", { method: "POST" }); S.cfg = null; location.hash = "#/home"; await loadConfig(); renderTop(); } }, "Log ud"))));
+      h("button", { onclick: adminLogout }, "Log ud"))));
 }
 
 /* ---------- ruter for syng med / optag med id (efter alle andre) ---------- */

@@ -28,6 +28,7 @@ class Config:
     auto_import_minutes: int = 0
     import_min_age_s: int = 0
     metube_url: str = ""
+    import_cleanup_hours: int = 0
 
     @property
     def state(self) -> Path:
@@ -72,4 +73,5 @@ def load() -> Config:
         auto_import_minutes=int(os.environ.get("AUTO_IMPORT_MINUTES", "0")),
         import_min_age_s=int(os.environ.get("IMPORT_MIN_AGE_S", "90")),
         metube_url=os.environ.get("METUBE_URL", "").strip(),
+        import_cleanup_hours=max(0, int(os.environ.get("IMPORT_CLEANUP_HOURS", "0") or 0)),
     )

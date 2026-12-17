@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, auth, config, keydetect, presets, render, songs
+from . import audio, auth, config, keydetect, music, presets, render, songs
 from .jobs import Jobs
 from .store import PROFILE_COLORS, Store, new_id, now, safe_filename
 
@@ -57,6 +57,7 @@ class ProjectPatch(BaseModel):
 
 class RenderIn(BaseModel):
     preset: str = presets.DEFAULT_PRESET
+    music: str = "original"
     strength: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     tau_ms: Optional[float] = Field(default=None, ge=0.0, le=400.0)
     reverb_wet: Optional[float] = Field(default=None, ge=0.0, le=0.8)
@@ -182,7 +183,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "song_id": pr["song_id"], "song_title": s["title"] if s else "Sang er slettet", "song_artist": s.get("artist", "") if s else "",
             "has_video": s.get("has_video", False) if s else False,
             "title": pr.get("title") or (s["title"] if s else "Sang"), "created": pr["created"], "updated": pr["updated"], "saved": pr.get("saved", False),
-            "preset": pr.get("preset"), "overrides": pr.get("overrides", {}), "backing_gain": pr.get("backing_gain", 0.8), "vocal_gain": pr.get("vocal_gain", 1.0),
+            "preset": pr.get("preset"), "music": pr.get("music", "original"), "overrides": pr.get("overrides", {}), "backing_gain": pr.get("backing_gain", 0.8), "vocal_gain": pr.get("vocal_gain", 1.0),
             "takes": [{k: t[k] for k in ("id", "track", "label", "created", "duration", "kept", "mic")} for t in pr.get("takes", [])],
             "status": status_of(pr), "render": ({"preset": rd["preset"], "at": rd["at"]} if rd else None),
         }
@@ -197,6 +198,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return {
             "version": config.VERSION,
             "presets": presets.public_list(),
+            "music": music.public_list(),
             "default_preset": presets.DEFAULT_PRESET,
             "note_names": keydetect.NOTE_NAMES,
             "colors": PROFILE_COLORS,
@@ -602,6 +604,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         need_owner(request, pr)
         if body.preset not in presets.PRESETS:
             raise HTTPException(400, "Ukendt stemmeeffekt")
+        if body.music not in music.MUSIC:
+            raise HTTPException(400, "Ukendt musikvalg")
         if not any(t.get("kept", True) for t in pr["takes"]):
             raise HTTPException(400, "Der er ingen optagelse at lave effekt på endnu")
         ov = {k: getattr(body, k) for k in ("strength", "tau_ms", "reverb_wet") if getattr(body, k) is not None}
@@ -617,6 +621,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
                 song = store.songs.get(cur["song_id"])
             key = (song or {}).get("key") or {}
             tonic, mode = key.get("tonic"), key.get("mode")
+            if tonic is not None:
+                tonic = (int(tonic) + music.shift_of(body.music)) % 12  # skalaen følger musikkens toneart
             rd = store.rec_dir(pid)
             fxd = rd / "fx"
             fxd.mkdir(parents=True, exist_ok=True)
@@ -640,12 +646,13 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
                 vocals.append((dst, vg))
             backing = store.song_dir(song["id"]) / "backing.wav" if song else None
             mix = rd / "mix.wav"
-            render.render_mix(backing, vocals, mix, bg, progress=progress)
+            render.render_mix(backing, vocals, mix, bg, progress=progress, music=body.music, music_cache=rd / f"music_{body.music}.wav")
             (rd / "mix.mp3").unlink(missing_ok=True)
             with store.lock:
                 cur = store.projects.get(pid)
                 if cur:
                     cur["preset"] = body.preset
+                    cur["music"] = body.music
                     cur["overrides"] = ov
                     cur["backing_gain"], cur["vocal_gain"] = bg, vg
                     cur["render"] = {"preset": body.preset, "at": now()}

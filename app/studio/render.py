@@ -9,9 +9,9 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from . import audio, fx, keydetect, pitch, presets
+from . import audio, fx, keydetect, music as music_mod, pitch, presets
 
-ENGINE_VERSION = "2"
+ENGINE_VERSION = "3"
 Progress = Optional[Callable[[float, str], None]]
 
 
@@ -78,8 +78,9 @@ def render_take(
         if p.get("pitch"):
             _p(progress, 0.12, "Retter tonerne")
             mask = keydetect.scale_mask(tonic, mode)
+            y0 = y
             y = pitch.process(
-                y,
+                y0,
                 audio.SR,
                 mask,
                 strength=p["strength"],
@@ -87,6 +88,16 @@ def render_take(
                 shift=p.get("shift", 0.0),
                 formant=p.get("formant", 1.0),
             )
+            harm = p.get("harmony") or ()
+            if harm:
+                _p(progress, 0.4, "Laver ekstra stemmer")
+                tot = 1.0
+                for steps, g in harm:
+                    v = pitch.process(y0, audio.SR, mask, strength=1.0, tau_ms=25.0, steps=int(steps), formant=1.0)
+                    n = min(len(y), len(v))
+                    y = y[:n] + float(g) * v[:n]
+                    tot += 0.6 * float(g)
+                y = (y / tot).astype(np.float32)
         _p(progress, 0.7, "Tilføjer rum og effekter")
         st = fx.apply_chain(y, p)
         comp = presets.COMP.get(p.get("comp", 0))
@@ -106,11 +117,18 @@ def render_mix(
     dst: Path,
     backing_gain: float = 0.8,
     progress: Progress = None,
+    music: str = "original",
+    music_cache: Optional[Path] = None,
 ) -> None:
     """vocals = [(fx_wav, gain)]. Alt er 44,1 kHz stereo."""
     _p(progress, 0.96, "Blander sang og stemme")
     tracks: list[np.ndarray] = []
+    do_duck = bool(music_mod.MUSIC.get(music, {}).get("duck"))
+    backing_idx = None
     if backing is not None and backing.exists():
+        if music != "original" and music_cache is not None:
+            backing = music_mod.prepare_backing(backing, music_cache, music)
+        backing_idx = len(tracks)
         b, sr = audio.read_wav(backing)
         b = audio.resample(b, sr, audio.SR)
         if b.shape[1] == 1:
@@ -124,6 +142,12 @@ def render_mix(
         tracks.append(v[:, :2] * float(gain))
     if not tracks:
         raise audio.AudioError("Ingen spor at blande")
+    if do_duck and backing_idx is not None and len(tracks) > 1:
+        vsum = np.zeros_like(tracks[0])
+        for t in tracks[1:]:
+            m = min(len(vsum), len(t))
+            vsum[:m] += t[:m]
+        tracks[backing_idx] = music_mod.duck(tracks[backing_idx], vsum)
     n = max(len(t) for t in tracks)
     mix = np.zeros((n, 2), dtype=np.float32)
     for t in tracks:

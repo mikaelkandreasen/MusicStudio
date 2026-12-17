@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.1.9 – 17. december 2026
+- 10 nye stemmer: Kirkekor, Bjergtop, Dyb monster, Egern, Gammel telefon, Gammel radio, Stadion, Drømmende, Tre stemmer (harmoni) og Opera.
+- 10 valg til musikken: Som den er, Stor sal, Ekstra bas, Under vand, Lille radio, Lo-fi, Bred lyd, Stemmen i front (musikken dukker), Toneart ned og Toneart op (Auto-Tune følger med).
+- Resultat og afspiller ligger nu øverst på siden, og siden ruller derop, når man vælger noget nyt.
+
 ## 0.1.8 – 17. december 2026
 - Rettet: tallet fra nedtællingen (1) blev stående over videoen under optagelse. Elementer med `hidden` blev vist, fordi stilen satte `display`. Nu skjules de altid.
 

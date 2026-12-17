@@ -319,17 +319,25 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
   let preset = pr.preset || S.cfg.default_preset;
   let busy = false;
   const stage = h("div", { class: "stack" });
-  const fxBox = h("div", { class: "fx" });
+  const fxBox = h("div", {});
+  const musicBox = h("div", {});
+  let music = pr.music || "original";
   const res = h("div", { class: "stack" });
   const adv = { strength: null, tau: null, wet: null };
   const bar = h("div", { class: "progress", hidden: true }, h("i")); const barTxt = h("p", { class: "muted", hidden: true });
+  function tiles(list, cur, pick) {
+    return h("div", { class: "fx" }, list.map((p) => h("button", { class: p.id === cur ? "on" : "", disabled: !mine || busy, onclick: () => pick(p.id) }, h("b", { text: p.label }), h("span", { text: p.hint }))));
+  }
   function drawFx() {
-    fxBox.replaceChildren(...S.cfg.presets.map((p) => h("button", { class: p.id === preset ? "on" : "", disabled: !mine || busy, onclick: () => { preset = p.id; drawFx(); run(); } }, h("b", { text: p.label }), h("span", { text: p.hint }))));
+    const pick = (id) => { preset = id; drawFx(); run(); };
+    const tune = S.cfg.presets.filter((p) => p.group === "tune"), fun = S.cfg.presets.filter((p) => p.group !== "tune");
+    fxBox.replaceChildren(h("h3", { text: "Auto-Tune" }), tiles(tune, preset, pick), h("h3", { text: "Flere stemmer" }), tiles(fun, preset, pick));
+    musicBox.replaceChildren(h("h2", { text: "Musikken" }), tiles(S.cfg.music, music, (id) => { music = id; drawFx(); run(); }));
   }
   async function run() {
-    if (busy) return; busy = true; drawFx(); res.replaceChildren(); bar.hidden = barTxt.hidden = false;
+    if (busy) return; busy = true; drawFx(); window.scrollTo({ top: 0, behavior: "smooth" }); res.replaceChildren(); bar.hidden = barTxt.hidden = false;
     try {
-      const body = { preset };
+      const body = { preset, music };
       if (adv.strength !== null) body.strength = adv.strength; if (adv.tau !== null) body.tau_ms = adv.tau; if (adv.wet !== null) body.reverb_wet = adv.wet;
       const j = await api(`/projects/${pid}/render`, { method: "POST", json: body });
       await pollJob(j.id, (s) => { bar.firstChild.style.width = Math.round((s.progress || 0) * 100) + "%"; barTxt.textContent = s.message || "Laver stemmen. Det tager et øjeblik."; });
@@ -380,7 +388,7 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
     try { await api("/projects/" + pid, { method: "DELETE" }); toast("Sangen er slettet"); location.hash = "#/mine/play"; } catch (e) { toast(e.message, true); }
   }
   setPage(back("#/mine/play", "Mine sange"), h("p", { class: "eyebrow" }, pr.owner_name + " · " + pr.song_title), h("h1", { text: pr.title }),
-    mine ? h("h2", { text: "Vælg en stemme" }) : null, mine ? fxBox : null, bar, barTxt, res);
+    bar, barTxt, res, mine ? h("h2", { text: "Vælg en stemme" }) : null, mine ? fxBox : null, mine ? musicBox : null);
   drawFx(); drawResult();
   if (mine && !pr.render && pr.takes.length) run();
 });

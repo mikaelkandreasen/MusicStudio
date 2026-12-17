@@ -111,9 +111,26 @@ def tremolo(x: np.ndarray, rate: float, depth: float, fs: int = SR) -> np.ndarra
     return (x * lfo).astype(np.float32)
 
 
+def bandpass(x: np.ndarray, lo: float, hi: float, fs: int = SR) -> np.ndarray:
+    sos = butter(2, [lo / (fs / 2), min(hi, fs / 2 - 100) / (fs / 2)], btype="bandpass", output="sos")
+    return sosfilt(sos, x, axis=0).astype(np.float32)
+
+
+def saturate(x: np.ndarray, drive: float) -> np.ndarray:
+    """Blød forvrængning (tanh). Niveauet holdes nogenlunde ens."""
+    if drive <= 0.001:
+        return x
+    k = 1.0 + 6.0 * drive
+    return (np.tanh(x * k) / np.tanh(k) * 0.9).astype(np.float32)
+
+
 def apply_chain(mono: np.ndarray, p: dict) -> np.ndarray:
     """Mono ind -> stereo ud, efter parametrene i en forindstilling."""
     x = highpass(mono, 85.0)
+    if p.get("band"):
+        x = bandpass(x, p["band"][0], p["band"][1])
+    if p.get("drive", 0.0) > 0:
+        x = saturate(x, p["drive"])
     x = peaking(x, 3500.0, p.get("presence_db", 0.0), 0.9)
     x = peaking(x, 220.0, p.get("warmth_db", 0.0), 0.8)
     if p.get("comb_g", 0.0) > 0:

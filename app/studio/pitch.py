@@ -72,7 +72,23 @@ def _nearest_allowed(midi: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return best
 
 
-def correct_f0(f0: np.ndarray, mask: np.ndarray, strength: float, tau_ms: float, shift: float = 0.0, hyst: float = 0.18):
+def _step_scale(notes: np.ndarray, mask: np.ndarray, steps: int) -> np.ndarray:
+    """Flyt hver måltone `steps` trin op/ned i skalaen (til harmonistemmer)."""
+    if steps == 0 or not mask.any():
+        return notes
+    out = notes.copy()
+    direction = 1 if steps > 0 else -1
+    for u in np.unique(notes[~np.isnan(notes)]):
+        n, c = int(round(u)), abs(int(steps))
+        while c > 0:
+            n += direction
+            if mask[n % 12]:
+                c -= 1
+        out[notes == u] = n
+    return out
+
+
+def correct_f0(f0: np.ndarray, mask: np.ndarray, strength: float, tau_ms: float, shift: float = 0.0, hyst: float = 0.18, steps: int = 0):
     """Returnerer ny f0-kurve."""
     out = f0.copy()
     idx = np.flatnonzero(f0 > 0)
@@ -91,6 +107,7 @@ def correct_f0(f0: np.ndarray, mask: np.ndarray, strength: float, tau_ms: float,
             cur = cand[k]
         target[k] = cur
         prev_i = idx[k]
+    target = _step_scale(target, mask, steps)
     d = target - midi
     a = 1.0 if tau_ms <= 0.5 else 1.0 - np.exp(-FRAME_MS / tau_ms)
     ds = np.zeros_like(d)
@@ -127,6 +144,7 @@ def process(
     tau_ms: float = 40.0,
     shift: float = 0.0,
     formant: float = 1.0,
+    steps: int = 0,
     f0_floor: float = 80.0,
     f0_ceil: float = 1000.0,
 ) -> np.ndarray:
@@ -138,7 +156,7 @@ def process(
     f0, t = estimate_f0(y, fs, f0_floor, f0_ceil)
     if (f0 > 0).sum() < 10:
         return y.astype(np.float32)
-    new_f0 = correct_f0(f0, mask, strength, tau_ms, shift)
+    new_f0 = correct_f0(f0, mask, strength, tau_ms, shift, steps=steps)
     y64 = np.ascontiguousarray(y)
     sp = pw.cheaptrick(y64, f0, t, fs)
     ap = pw.d4c(y64, f0, t, fs)

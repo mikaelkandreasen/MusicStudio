@@ -76,7 +76,7 @@ button.item:hover{background:var(--soft)}
 .hint{border:1px solid var(--line);border-left:4px solid var(--saem-gold);padding:12px 16px;background:var(--surface);font-size:.95rem}
 .warn{border-left-color:var(--warn);color:var(--warn)}
 /* effekter */
-.fx{margin-bottom:32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;border-top:2px solid var(--rule)}
+.fx{margin-bottom:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;border-top:2px solid var(--rule)}
 .fx button{border:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line);border-radius:0;padding:22px 16px;text-align:left;font-weight:400;color:var(--text);background:none}
 .fx button b{display:block;font-family:var(--font-display);font-weight:400;font-size:1.35rem;color:var(--ink)}
 .fx button span{font-size:.82rem}

@@ -20,7 +20,8 @@ def wait_job(c, job, timeout=180):
 def test_health_and_config(client):
     assert client.get("/api/health").json()["ok"] is True
     cfg = client.get("/api/config").json()
-    assert {p["id"] for p in cfg["presets"]} == {"none", "natural", "pop", "robot", "tpain", "alien"}
+    assert {"none", "natural", "pop", "robot", "tpain", "alien"} <= {p["id"] for p in cfg["presets"]}
+    assert len(cfg["presets"]) == 16 and len(cfg["music"]) == 10
     assert cfg["admin"] is False
 
 
@@ -190,3 +191,30 @@ def test_import_skips_fragments_and_fresh_files(cfg, media):
             os.utime(c2.import_dir / name, (old, old))
         j = wait_job(c, c.post("/api/admin/import/scan").json())
         assert j["status"] == "done" and j["result"]["added"] == 1 and j["result"]["found"] == 1
+
+
+def test_all_presets_and_music_render(admin, cfg):
+    """Alle stemmer og musikvalg skal kunne laves, og toneart-skift må ikke flytte musikken i tid."""
+    import numpy as np, soundfile as sf, io
+    from synth import voice
+    from studio import presets, music
+    p = admin.post("/api/admin/profiles", json={"name": "Alle"}).json()
+    song = [s for s in admin.get("/api/songs").json()["songs"] if s["demo"]][0]
+    H2 = {**H, "X-Profile": p["id"]}
+    pid = admin.post("/api/projects", json={"song_id": song["id"]}, headers=H2).json()["id"]
+    fs = 48000
+    y = voice([60, 62, 64, 67], 0.7, fs)
+    buf = io.BytesIO(); sf.write(buf, y, fs, format="WAV", subtype="PCM_16"); buf.seek(0)
+    assert admin.post(f"/api/projects/{pid}/takes", files={"file": ("t.wav", buf)}, data={"pre_roll_ms": "0", "latency_ms": "0"}, headers=H2).status_code == 200
+    for preset in presets.PRESETS:
+        j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": preset}, headers=H2).json())
+        assert j["status"] == "done", (preset, j)
+        data, sr = sf.read(io.BytesIO(admin.get(f"/api/projects/{pid}/mix.wav").content))
+        assert data.shape[1] == 2 and np.isfinite(data).all() and 0.01 < np.max(np.abs(data)) <= 0.98, preset
+    for mid in music.MUSIC:
+        j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "pop", "music": mid}, headers=H2).json())
+        assert j["status"] == "done", (mid, j)
+        data, sr = sf.read(io.BytesIO(admin.get(f"/api/projects/{pid}/mix.wav").content))
+        assert abs(len(data) / sr - song["duration"]) < 1.0, (mid, len(data) / sr)
+    assert admin.post(f"/api/projects/{pid}/render", json={"preset": "pop", "music": "findes-ikke"}, headers=H2).status_code == 400
+    assert admin.get(f"/api/projects/{pid}", headers=H2).json()["music"] == "op"

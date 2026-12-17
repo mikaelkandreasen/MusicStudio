@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.1.5 – 17. december 2026
+- Caddy: spring Caddys egen DNS-propagationstest over (`propagation_timeout -1`, 30 sekunders ventetid). Rettet fejlen "timed out waiting for record to fully propagate" på nuc14.
+
 ## 0.1.4 – 17. december 2026
 - Sikkerhed: backup-containeren bruger nu `rclone/rclone:1.76` (før 1.68). Siden 1.68 er der rettet en lang række sikkerhedsfejl i rclone og i Go, som rclone er bygget med.
 

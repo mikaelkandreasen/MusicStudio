@@ -118,9 +118,9 @@ class Store:
                 return p
         return None
 
-    def add_profile(self, name: str, color: str) -> dict:
+    def add_profile(self, name: str, color: str, karaoke: bool = False) -> dict:
         with self.lock:
-            p = {"id": new_id(), "name": name.strip()[:24], "color": color if color in PROFILE_COLORS else PROFILE_COLORS[len(self.db["profiles"]) % len(PROFILE_COLORS)], "created": now()}
+            p = {"id": new_id(), "name": name.strip()[:24], "color": color if color in PROFILE_COLORS else PROFILE_COLORS[len(self.db["profiles"]) % len(PROFILE_COLORS)], "karaoke": bool(karaoke), "created": now()}
             self.db["profiles"].append(p)
             self.save_db()
             return p
@@ -134,6 +134,8 @@ class Store:
                 p["name"] = kw["name"].strip()[:24]
             if kw.get("color") in PROFILE_COLORS:
                 p["color"] = kw["color"]
+            if kw.get("karaoke") is not None:
+                p["karaoke"] = bool(kw["karaoke"])
             self.save_db()
             return p
 
@@ -158,13 +160,13 @@ class Store:
             self.songs.pop(sid, None)
             shutil.rmtree(self.song_dir(sid), ignore_errors=True)
 
-    def search_songs(self, q: str = "", letter: str = "", sort: str = "title", genre: str = "", folder: str = "") -> list[dict]:
+    def search_songs(self, q: str = "", letter: str = "", sort: str = "title", genre: str = "", folder: str = "", type_: str = "") -> list[dict]:
         toks = [t for t in fold(q).split(" ") if t]
         res = []
         for s in self.songs.values():
             hay = s.get("_hay")
             if hay is None:
-                hay = fold(f"{s.get('title','')} {s.get('artist','')} {s.get('genre','')}")
+                hay = fold(f"{s.get('title','')} {s.get('artist','')} {s.get('genre','')} {s.get('type','')}")
                 s["_hay"] = hay
             if toks and not all(t in hay for t in toks):
                 continue
@@ -173,6 +175,12 @@ class Store:
                     if s.get("genre"):
                         continue
                 elif s.get("genre") != genre:
+                    continue
+            if type_:
+                if type_ == "-":
+                    if s.get("type"):
+                        continue
+                elif s.get("type") != type_:
                     continue
             if folder and folder not in (s.get("folders") or []):
                 continue
@@ -188,6 +196,9 @@ class Store:
             res.sort(key=lambda s: -s.get("added", 0))
         elif sort == "artist":
             res.sort(key=lambda s: (not s.get("artist"), fold(s.get("artist", "")), fold(s.get("title", ""))))
+        elif sort == "type":
+            order = {"Karaoke": 0, "Original": 1, "Cover": 2, "Lyrics": 3}
+            res.sort(key=lambda s: (order.get(s.get("type", ""), 9), fold(s.get("title", "")), fold(s.get("artist", ""))))
         elif sort == "genre":
             res.sort(key=lambda s: (not s.get("genre"), fold(s.get("genre", "")), fold(s.get("artist", "")), fold(s.get("title", ""))))
         else:

@@ -11,7 +11,7 @@ Backup tages hver nat kl. 03 som `DATA_DIR/backups/music-studio-ÅÅÅÅMMDD-TTM
 1. Stop stakken i Dockhand.
 2. Flyt den nuværende `DATA_DIR` til et andet navn (slet den ikke).
 3. Opret en ny tom `DATA_DIR`, og pak backuppen ud i den: `tar xzf <fil> -C <DATA_DIR>`
-4. Start stakken. Tjek under Voksen, Overblik, at antal sange og optagelser stemmer.
+4. Start stakken. Tjek under Admin, Overblik, at antal sange og optagelser stemmer.
 5. Slet først den gamle mappe, når alt er bekræftet.
 
 Glemt adgangskode: sæt `RESET_ADMIN_PASSWORD=1` og en ny `ADMIN_PASSWORD` i Dockhand, deploy, og fjern `RESET_ADMIN_PASSWORD` igen.

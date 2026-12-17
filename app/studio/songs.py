@@ -13,6 +13,17 @@ from .store import Store, new_id, now, safe_filename
 EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
 
 
+TYPES = ["Karaoke", "Original", "Cover", "Lyrics"]
+
+
+def type_from_name(name: str) -> str:
+    n = (name or "").lower()
+    for t, words in (("Karaoke", ("karaoke", "instrumental")), ("Lyrics", ("lyrics", "lyric video", "tekst")), ("Cover", ("cover",))):
+        if any(w in n for w in words):
+            return t
+    return ""
+
+
 GENRES = ["Pop", "Rock", "Metal", "Klassisk", "Hiphop", "Country", "Jazz", "Dance", "Disco", "Børnesange", "Julesange", "Musical", "Dansk", "Andet"]
 _GENRE_WORDS = [
     ("Metal", ("metal",)), ("Rock", ("rock", "punk", "grunge", "indie")), ("Klassisk", ("klassisk", "classical", "opera", "barok")),
@@ -89,6 +100,7 @@ def import_file(store: Store, src: Path, title: str | None = None, artist: str |
             "ext": ext,
             "has_video": bool(info["has_video"]),
             "genre": genre_from_tag(info.get("tags", {}).get("genre", "")),
+            "type": type_from_name(stem),
             "folders": [],
             "duration": round(info["duration"], 2),
             "key": {**key, "source": "auto"},
@@ -102,7 +114,7 @@ def import_file(store: Store, src: Path, title: str | None = None, artist: str |
         raise
 
 
-def update_song(store: Store, sid: str, title: str | None, artist: str | None, tonic, mode, genre: str | None = None) -> dict:
+def update_song(store: Store, sid: str, title: str | None, artist: str | None, tonic, mode, genre: str | None = None, type_: str | None = None) -> dict:
     with store.lock:
         s = store.songs[sid]
         d = store.song_dir(sid)
@@ -112,6 +124,8 @@ def update_song(store: Store, sid: str, title: str | None, artist: str | None, t
             s["artist"] = artist.strip()[:120]
         if genre is not None:
             s["genre"] = genre if genre in GENRES else ""
+        if type_ is not None:
+            s["type"] = type_ if type_ in TYPES else ""
         new_name = _unique(d, _media_name(s["title"], s["artist"], s["ext"]), own=d / s["file"])
         if new_name != s["file"]:
             (d / s["file"]).rename(d / new_name)  # filen følger navnet fremover

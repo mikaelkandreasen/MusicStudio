@@ -50,7 +50,7 @@ services:
     networks: [studio]
 
   # Valgfri: MeTube henter karaokevideoer fra nettet til importmappen, og studiet henter dem selv derfra.
-  # Slå til ved at sætte COMPOSE_PROFILES=metube (og METUBE_URL, så der kommer et link under Voksen, Sange).
+  # Slå til ved at sætte COMPOSE_PROFILES=metube (og METUBE_URL, så der kommer et link under Admin, Sange).
   metube:
     profiles: ["metube"]
     image: ghcr.io/alexta69/metube:latest

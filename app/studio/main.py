@@ -36,6 +36,7 @@ class PasswordIn(BaseModel):
 class ProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=24)
     color: Optional[str] = None
+    karaoke: Optional[bool] = None
 
 
 class SongPatch(BaseModel):
@@ -44,6 +45,7 @@ class SongPatch(BaseModel):
     tonic: Optional[int] = Field(default=None, ge=0, le=11)
     mode: Optional[str] = None
     genre: Optional[str] = Field(default=None, max_length=30)
+    type: Optional[str] = Field(default=None, max_length=20)
 
 
 class FolderIn(BaseModel):
@@ -144,7 +146,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     def need_admin(request: Request) -> str:
         u = admin_user(request)
         if not u:
-            raise HTTPException(401, "Log ind som voksen for at gøre det her")
+            raise HTTPException(401, "Log ind som admin for at gøre det her")
         return u
 
     def me_profile(request: Request) -> Optional[dict]:
@@ -175,7 +177,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         v = {
             "id": s["id"], "title": s["title"], "artist": s.get("artist", ""), "has_video": s.get("has_video", False),
             "duration": s.get("duration", 0), "added": s.get("added", 0), "demo": bool(s.get("demo")),
-            "genre": s.get("genre", ""), "folders": s.get("folders", []),
+            "genre": s.get("genre", ""), "type": s.get("type", ""), "folders": s.get("folders", []),
             "key": {**key, "label": keydetect.key_label(key.get("tonic"), key.get("mode"))},
         }
         if admin:
@@ -219,16 +221,20 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "note_names": keydetect.NOTE_NAMES,
             "colors": PROFILE_COLORS,
             "genres": songs.GENRES,
+            "types": songs.TYPES,
             "admin": bool(admin_user(request)),
             "metube_url": cfg.metube_url if admin_user(request) else "",
-            "profiles": [{"id": p["id"], "name": p["name"], "color": p["color"]} for p in store.profiles()],
+            "profiles": [{"id": p["id"], "name": p["name"], "color": p["color"], "karaoke": bool(p.get("karaoke"))} for p in store.profiles()],
         }
 
     @app.get("/api/songs")
-    def list_songs(q: str = "", letter: str = "", sort: str = "title", genre: str = "", folder: str = ""):
-        if sort not in ("title", "artist", "genre", "new"):
+    def list_songs(q: str = "", letter: str = "", sort: str = "title", genre: str = "", folder: str = "", type: str = ""):
+        if sort not in ("title", "artist", "genre", "type", "new"):
             sort = "title"
-        res = store.search_songs(q, letter, sort, genre, folder)
+        res = store.search_songs(q, letter, sort, genre, folder, type)
+        tc: dict[str, int] = {}
+        for s in store.songs.values():
+            tc[s.get("type") or "-"] = tc.get(s.get("type") or "-", 0) + 1
         gc: dict[str, int] = {}
         fc: dict[str, int] = {}
         for s in store.songs.values():
@@ -239,16 +245,13 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return {
             "songs": [song_view(s) for s in res], "letters": store.letters(sort), "total": len(store.songs),
             "genres": [{"name": g, "count": c} for g, c in sorted(gc.items(), key=lambda x: (x[0] == "-", order.get(x[0], 99)))],
+            "types": [{"name": k, "count": tc[k]} for k in [*songs.TYPES, "-"] if k in tc],
             "folders": [{"id": f["id"], "name": f["name"], "owner": f.get("owner", ""), "count": fc.get(f["id"], 0)} for f in sorted(store.folders(), key=lambda f: f["name"].lower())],
         }
 
     def folder_actor(request: Request) -> str:
-        if admin_user(request):
-            return "admin"
-        p = me_profile(request)
-        if not p:
-            raise HTTPException(400, "Vælg en profil først")
-        return p["id"]
+        need_admin(request)  # kun admin kan lave og ændre mapper
+        return "admin"
 
     def folder_or_404(fid: str) -> dict:
         f = next((f for f in store.folders() if f["id"] == fid), None)
@@ -396,14 +399,14 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         need_admin(request)
         if len(store.profiles()) >= 12:
             raise HTTPException(400, "Der kan højst være 12 profiler")
-        p = store.add_profile(body.name, body.color or "")
+        p = store.add_profile(body.name, body.color or "", bool(body.karaoke))
         store.audit("admin", "profil oprettet", p["id"], ip_of(request))
         return p
 
     @app.patch("/api/admin/profiles/{pid}")
     def edit_profile(pid: str, body: ProfileIn, request: Request):
         need_admin(request)
-        p = store.update_profile(pid, name=body.name, color=body.color)
+        p = store.update_profile(pid, name=body.name, color=body.color, karaoke=body.karaoke)
         if not p:
             raise HTTPException(404, "Profilen findes ikke")
         store.audit("admin", "profil ændret", pid, ip_of(request))
@@ -486,7 +489,9 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             raise HTTPException(400, "Ukendt toneart")
         if body.genre is not None and body.genre not in songs.GENRES and body.genre != "":
             raise HTTPException(400, "Ukendt genre")
-        s = songs.update_song(store, sid, body.title, body.artist, body.tonic, body.mode, body.genre)
+        if body.type is not None and body.type not in songs.TYPES and body.type != "":
+            raise HTTPException(400, "Ukendt type")
+        s = songs.update_song(store, sid, body.title, body.artist, body.tonic, body.mode, body.genre, body.type)
         store.audit("admin", "sang ændret", sid, ip_of(request))
         return song_view(s, admin=True)
 
@@ -605,6 +610,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         p = me_profile(request)
         if not p:
             raise HTTPException(400, "Vælg en profil først")
+        if p.get("karaoke"):
+            raise HTTPException(403, "Den her profil kan kun synge karaoke")
         s = store.songs.get(body.song_id)
         if not s:
             raise HTTPException(404, "Sangen findes ikke")
@@ -637,6 +644,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         p = me_profile(request)
         if not p:
             raise HTTPException(400, "Vælg en profil først")
+        if p.get("karaoke"):
+            raise HTTPException(403, "Den her profil kan kun synge karaoke")
         bpm = beats.clamp_bpm(body.bpm)
         pr = {
             "id": new_id(), "owner": p["id"], "song_id": "", "title": "Ny sang med beat", "created": now(), "updated": now(), "saved": False,

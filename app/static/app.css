@@ -116,3 +116,41 @@ dialog::backdrop{background:rgba(11,31,58,.7)}
 .folderpanel .row{margin-top:10px}
 .folderbar{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px;align-items:center}
 .tag.g{background:none}
+
+/* touch: store trykflader, ingen afhængighed af hover, ingen utilsigtet zoom */
+html{-webkit-text-size-adjust:100%;touch-action:manipulation;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:contain}
+button,.btn,a.ghost,select,summary,label.chk,.letters button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,.btn{min-height:48px;min-width:48px}
+.ghost{min-height:44px;padding:10px 16px;font-size:.9rem;display:inline-flex;align-items:center;justify-content:center}
+button:active:not(:disabled),.btn:active,.ghost:active,.tile:active,.profile:active{transform:translateY(1px);background:var(--soft)}
+button.primary:active:not(:disabled){background:var(--btn);filter:brightness(.92)}
+input[type=text],input[type=search],input[type=password],input[type=number],select,textarea{min-height:48px;font-size:1rem}
+select{padding-right:34px}
+.letters{gap:6px}
+.letters button{min-width:48px;min-height:48px;padding:8px 12px;font-size:1rem}
+.item{min-height:64px;padding:12px 8px}
+.songrow .side button{min-height:48px;padding:10px 16px}
+.tabs button{min-height:52px;padding:12px 20px}
+.fx button{min-height:96px}
+.folderbar button{min-height:48px}
+summary{min-height:48px;display:flex;align-items:center}
+.folderpanel label.chk{min-height:48px;padding:6px 0}
+.folderpanel label.chk input,#duet,input[type=checkbox]{width:28px;height:28px;flex:none;accent-color:var(--saem-gold-dark)}
+dialog button{min-height:52px}
+#toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+.top{padding-left:max(28px,env(safe-area-inset-left));padding-right:max(28px,env(safe-area-inset-right))}
+main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+/* skydere med stort greb */
+input[type=range]{-webkit-appearance:none;appearance:none;height:44px;background:transparent;cursor:pointer;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:8px;background:var(--line);border-radius:var(--radius)}
+input[type=range]::-moz-range-track{height:8px;background:var(--line);border-radius:var(--radius)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:36px;height:36px;margin-top:-14px;background:var(--saem-gold);border:2px solid var(--ink);border-radius:var(--radius)}
+input[type=range]::-moz-range-thumb{width:32px;height:32px;background:var(--saem-gold);border:2px solid var(--ink);border-radius:var(--radius)}
+audio,video{touch-action:manipulation}
+/* hover kun på enheder med mus */
+@media (hover:none){.ghost:hover,.profile:hover,.tile:hover,button.item:hover{background:none;border-color:inherit}.ghost:hover{border-color:var(--deep-outline)}}
+/* tablet og telefon */
+@media (max-width:900px){main{padding-left:20px;padding-right:20px}.tiles{grid-template-columns:1fr 1fr}.filters select{min-width:0;flex:1 1 150px}.top{padding-top:10px;padding-bottom:10px}}
+@media (max-width:640px){.tiles{grid-template-columns:1fr}.tile{min-height:150px}.profile{padding:30px 20px}.search{flex-wrap:wrap}.search input{flex:1 1 100%}.row>button.big,.row>.btn.big{flex:1 1 100%}.songrow .item{padding-right:4px}.top-right{width:100%}.top-right .ghost{flex:1 1 auto}}
+/* liggende telefon: mindre overlay, så afspilleren er synlig */
+@media (orientation:landscape) and (max-height:520px){.stage .overlay{font-size:4rem}main{padding-top:16px}.tile{min-height:120px}}

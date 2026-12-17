@@ -2,9 +2,9 @@
 
 Mål: ét barn kan selv optage en sang, vælge en stemme og høre resultatet uden hjælp. Afsæt 20 minutter.
 
-## Før barnet kommer (voksen, ca. 10 minutter)
+## Før barnet kommer (admin, ca. 10 minutter)
 1. `https://studio.saem.dk` åbner uden advarsel i Chrome på Windows-pc'en. Hængelåsen er lukket.
-2. Voksen, Log ind. Oversigten viser ledig plads og version.
+2. Admin, Log ind. Oversigten viser ledig plads og version.
 3. Profiler: opret barnets profil.
 4. Sange: læg 2–3 karaokefiler ind (mp4). Tjek at titel og kunstner er rigtige.
 5. Mikrofon: vælg mikrofonen. Sig noget. Søjlen skal bevæge sig, men ikke ramme toppen.
@@ -18,7 +18,7 @@ Mål: ét barn kan selv optage en sang, vælge en stemme og høre resultatet ude
 - [ ] Barnet synger hele sangen, eller trykker Stop.
 - [ ] Barnet vælger mindst tre stemmer og lytter. Notér hvilken der er bedst.
 - [ ] Barnet gemmer sangen og giver den et navn.
-- [ ] Voksen henter mp3 og zip. Filerne kan afspilles på telefonen.
+- [ ] Admin henter mp3 og zip. Filerne kan afspilles på telefonen.
 
 ## Notér
 | Spørgsmål | Svar |
@@ -36,7 +36,7 @@ Mål: ét barn kan selv optage en sang, vælge en stemme og høre resultatet ude
 | Siden åbner ikke | AdGuard: rewrite for `studio.saem.dk` til `192.168.1.235`. Pc'en skal bruge AdGuard som DNS. Ryd DNS-cache: `ipconfig /flushdns`. |
 | Advarsel om certifikat | Caddy har ikke fået certifikat. Se Caddys log. Tjek Cloudflare-tokenet (kun Edit zone DNS for saem.dk). |
 | Browseren spørger ikke om mikrofon | Tryk på hængelåsen, Webstedsindstillinger, Mikrofon: Tillad. |
-| Optagelsen er stille | Voksen, Mikrofon: vælg anden enhed. Tjek Windows, Lyd, Optagelse. |
+| Optagelsen er stille | Admin, Mikrofon: vælg anden enhed. Tjek Windows, Lyd, Optagelse. |
 | Stemmen bliver tynd og telefonagtig | Bluetooth-headset. Brug kabel eller computerens mikrofon. |
 | Ekko eller dobbelt stemme | Ingen høretelefoner. Sæt dem i. |
 | Effekten tager lang tid | Forventet: omtrent 1/5 af sangens længde. En sang på 3 minutter tager under et minut. |

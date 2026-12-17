@@ -1,5 +1,14 @@
 # Ændringslog
 
+## 0.6.0 – 17. december 2026
+- Ny type på hver sang: Karaoke, Original, Cover eller Lyrics. Typen vises som mærke på sangen, kan sættes under Admin, Sange og gættes ved import ud fra filnavnet (karaoke, lyrics, cover).
+- Sangvalget (både Optag og Syng med) kan filtreres på type og sorteres efter type.
+- CSV: ny kolonne type, og kolonnen for mapper hedder nu mappe (mapper og Foreslået mappe læses stadig). Mangler filen kolonnen tag, matcher studiet sangen på titlen. Står titlen flere gange, springes rækken over og kræver tag.
+- Karaokeprofil: under Admin, Profiler kan en profil sættes til Kun karaoke. Den ser kun sangvalget og Syng med, uden optagelse, effekter, beats og Mine sange. Serveren afviser også optagelser og beats fra en karaokeprofil. Knappen Giv alle funktioner slår det fra igen.
+- Mapper kan kun laves, omdøbes og slettes af en admin, og kun en admin lægger sange i mapper. Profiler kan se og filtrere på mapper.
+- Voksen hedder nu Admin overalt.
+- Touch: større tryk-flader (mindst 48 px), store skydere og felter, ingen hover-afhængighed, ingen utilsigtet zoom, bedre brug af tablet og liggende telefon, og skærmen holdes tændt under optagelse, syng med og beats.
+
 ## 0.5.1 – 17. december 2026
 - Dockhand: stakken henter nu færdige images fra GitHub Packages (`ghcr.io/mikaelkandreasen/music-studio-app` og `-backup`, tag `latest`) og bygger ikke selv. Tryk Update i stedet for Redeploy efter en push.
 - Ny fil `docker-compose.build.yml` til at bygge lokalt, hvis det skulle blive nødvendigt. Actions kontrollerer begge compose-opsætninger.

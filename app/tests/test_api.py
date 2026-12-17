@@ -310,19 +310,22 @@ def test_folders_genres_sort_search(admin, tmp_path):
     assert [s["artist"] for s in admin.get("/api/songs?genre=Metal").json()["songs"]] == ["Metallica"]
     assert [s["artist"] for s in admin.get("/api/songs?q=disco").json()["songs"]] == ["Abba"]   # søg på genre
     p = admin.post("/api/admin/profiles", json={"name": "Mappe"}).json()
-    q = admin.post("/api/admin/profiles", json={"name": "Anden"}).json()
-    HP, HQ = {**H, "X-Profile": p["id"]}, {**H, "X-Profile": q["id"]}
-    admin.post("/api/admin/logout")
-    assert admin.post("/api/folders", json={"name": "Uden profil"}).status_code == 400
-    f = admin.post("/api/folders", json={"name": "Fest"}, headers=HP).json()
-    assert admin.post("/api/folders", json={"name": "fest"}, headers=HP).status_code == 409
-    assert admin.put(f"/api/songs/{ids['Abba']}/folders", json={"folders": [f["id"], "ukendt"]}, headers=HQ).json()["folders"] == [f["id"]]
+    HP = {**H, "X-Profile": p["id"]}
+    f = admin.post("/api/folders", json={"name": "Fest"}).json()                       # admin kan lave mapper
+    assert admin.post("/api/folders", json={"name": "fest"}).status_code == 409
+    assert admin.put(f"/api/songs/{ids['Abba']}/folders", json={"folders": [f["id"], "ukendt"]}).json()["folders"] == [f["id"]]
     assert [s["artist"] for s in admin.get(f"/api/songs?folder={f['id']}").json()["songs"]] == ["Abba"]
     assert [x["count"] for x in admin.get("/api/songs").json()["folders"] if x["id"] == f["id"]] == [1]
-    assert admin.patch(f"/api/folders/{f['id']}", json={"name": "Fødselsdag"}, headers=HQ).status_code == 403
-    assert admin.patch(f"/api/folders/{f['id']}", json={"name": "Fødselsdag"}, headers=HP).status_code == 200
-    assert admin.delete(f"/api/folders/{f['id']}", headers=HQ).status_code == 403
-    assert admin.delete(f"/api/folders/{f['id']}", headers=HP).status_code == 200
+    admin.post("/api/admin/logout")
+    # profiler kan se og filtrere på mapper, men ikke lave eller ændre dem
+    assert [s["artist"] for s in admin.get(f"/api/songs?folder={f['id']}", headers=HP).json()["songs"]] == ["Abba"]
+    assert admin.post("/api/folders", json={"name": "Min"}, headers=HP).status_code == 401
+    assert admin.patch(f"/api/folders/{f['id']}", json={"name": "X"}, headers=HP).status_code == 401
+    assert admin.delete(f"/api/folders/{f['id']}", headers=HP).status_code == 401
+    assert admin.put(f"/api/songs/{ids['Abba']}/folders", json={"folders": []}, headers=HP).status_code == 401
+    admin.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+    assert admin.patch(f"/api/folders/{f['id']}", json={"name": "Fødselsdag"}).status_code == 200
+    assert admin.delete(f"/api/folders/{f['id']}").status_code == 200
     assert admin.get(f"/api/songs/{ids['Abba']}").json()["folders"] == []
 
 
@@ -337,14 +340,14 @@ def test_csv_export_and_bulk_update(admin, tmp_path):
     r = admin.get("/api/admin/songs.csv")
     assert r.status_code == 200 and r.content.startswith(b"\xef\xbb\xbf") and "attachment" in r.headers["content-disposition"]
     rows = list(_csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
-    assert rows[0][:6] == ["tag", "titel", "kunstner", "genre", "mapper", "toneart"]
+    assert rows[0][:7] == ["tag", "titel", "kunstner", "genre", "type", "mappe", "toneart"]
     by_tag = {x[0]: x for x in rows[1:]}
     assert ids["Abba"] in by_tag and by_tag[ids["Abba"]][2] == "Abba"
     # ret i filen (som Excel ville gøre det, med ø/æ og cp1252)
     out = io.StringIO(); w = _csv.writer(out, delimiter=";", lineterminator="\r\n"); w.writerow(rows[0])
     for x in rows[1:]:
         if x[0] == ids["Abba"]:
-            x[1], x[3], x[4], x[5], x[6] = "Waterloo (Fødselsdag)", "Pop", "Fest|Klassikere", "D", "dur"
+            x[1], x[3], x[4], x[5], x[6], x[7] = "Waterloo (Fødselsdag)", "Pop", "cover", "Fest|Klassikere", "D", "dur"
         if x[0] == ids["Queen"]:
             x[3] = "Findes ikke"
         w.writerow(x)
@@ -352,15 +355,59 @@ def test_csv_export_and_bulk_update(admin, tmp_path):
     raw = out.getvalue().encode("cp1252")
     prev = admin.post("/api/admin/songs/csv?apply=0", files={"file": ("sange.csv", raw)}).json()
     assert not prev["applied"] and prev["changed"] == 1 and len(prev["errors"]) == 2, prev
-    assert prev["new_folders"] == ["Fest", "Klassikere"]
+    assert prev["new_folders"] == ["Fest", "Klassikere"] and prev["matched_by"] == "tag"
     assert admin.get(f"/api/songs/{ids['Abba']}").json()["genre"] == ""     # forhåndsvisning ændrer ingenting
     res = admin.post("/api/admin/songs/csv?apply=1", files={"file": ("sange.csv", raw)}).json()
     assert res["applied"] and res["updated"] == 1
     s = admin.get(f"/api/songs/{ids['Abba']}").json()
-    assert s["title"] == "Waterloo (Fødselsdag)" and s["genre"] == "Pop" and s["key"]["label"].startswith("D") and len(s["folders"]) == 2
+    assert s["title"] == "Waterloo (Fødselsdag)" and s["genre"] == "Pop" and s["type"] == "Cover" and s["key"]["label"].startswith("D") and len(s["folders"]) == 2
     assert admin.get(f"/api/songs/{ids['Queen']}").json()["genre"] == ""
     again = admin.post("/api/admin/songs/csv?apply=0", files={"file": ("sange.csv", raw)}).json()
     assert again["changed"] == 0                                              # samme fil igen giver ingen ændringer
     assert admin.post("/api/admin/songs/csv?apply=0", files={"file": ("x.csv", b"navn;x\r\n1;2\r\n")}).status_code == 400
     admin.post("/api/admin/logout")
     assert admin.get("/api/admin/songs.csv").status_code == 401
+
+
+def test_type_tag_filter_and_title_match(admin, tmp_path):
+    """Type (Karaoke, Original, Cover, Lyrics): gættes af filnavnet, filtreres, og CSV uden tag matcher på titel (kolonnen Mappe)."""
+    import numpy as np, soundfile as sf, io
+    ids = {}
+    for n in ["Bono - I Still Haven't Found (Sing 2).wav", "Vi vil ha frikvarter (karaoke).wav", "Lyrics - Noget Nyt (lyrics).wav"]:
+        f = tmp_path / n
+        sf.write(str(f), (0.2 * np.sin(2 * np.pi * 330 * np.arange(44100 * 4) / 44100)).astype("float32"), 44100)
+        ids[n] = admin.post("/api/admin/songs", files={"file": (n, f.read_bytes(), "audio/wav")}, headers=H).json()
+    kar = [s for s in admin.get("/api/songs").json()["songs"] if s["type"] == "Karaoke"]
+    assert len(kar) == 1 and "frikvarter" in kar[0]["title"]
+    assert [s["type"] for s in admin.get("/api/songs?type=Lyrics").json()["songs"]] == ["Lyrics"]
+    r = admin.get("/api/songs").json()
+    assert {x["name"] for x in r["types"]} >= {"Karaoke", "Lyrics", "-"}
+    assert admin.patch(f"/api/admin/songs/{kar[0]['id']}", json={"type": "Findes ikke"}, headers=H).status_code == 400
+    title0 = ids["Bono - I Still Haven't Found (Sing 2).wav"]["title"]
+    csv_txt = f"Titel;Kunstner;Genre;Foreslået mappe;Type\r\n{title0};Bono (Sing 2);Rock;Film & Disney;Original\r\nVi vil ha frikvarter (karaoke);;Dansk;Dansk;Karaoke\r\nFindes ikke;;;;\r\n"
+    prev = admin.post("/api/admin/songs/csv?apply=0", files={"file": ("x.csv", csv_txt.encode("cp1252"))}).json()
+    assert prev["matched_by"] == "titel" and prev["changed"] == 2 and len(prev["errors"]) == 1, prev
+    res = admin.post("/api/admin/songs/csv?apply=1", files={"file": ("x.csv", csv_txt.encode("cp1252"))}).json()
+    assert res["updated"] == 2
+    bono_id = ids["Bono - I Still Haven't Found (Sing 2).wav"]["id"]
+    s = admin.get(f"/api/songs/{bono_id}").json()
+    assert s["type"] == "Original" and s["genre"] == "Rock" and s["artist"] == "Bono (Sing 2)" and len(s["folders"]) == 1
+    ty = [s["type"] for s in admin.get("/api/songs?sort=type").json()["songs"]]
+    assert ty.index("Karaoke") < ty.index("Original") and ty[-1] in ("", "Lyrics")   # Karaoke, Original, Cover, Lyrics, uden type sidst
+
+
+def test_karaoke_profile_cannot_record(admin):
+    k = admin.post("/api/admin/profiles", json={"name": "Karla", "karaoke": True}).json()
+    n = admin.post("/api/admin/profiles", json={"name": "Normal"}).json()
+    assert k["karaoke"] is True and n["karaoke"] is False
+    prof = {x["name"]: x for x in admin.get("/api/config").json()["profiles"]}
+    assert prof["Karla"]["karaoke"] is True and prof["Normal"]["karaoke"] is False
+    song = admin.get("/api/songs").json()["songs"][0]
+    HK = {**H, "X-Profile": k["id"]}
+    assert admin.post("/api/projects", json={"song_id": song["id"]}, headers=HK).status_code == 403
+    assert admin.post("/api/beats", json={}, headers=HK).status_code in (403, 422)
+    assert admin.get(f"/api/songs/{song['id']}", headers=HK).status_code == 200
+    # omdøb bevarer karaoke; admin kan slå det fra
+    assert admin.patch(f"/api/admin/profiles/{k['id']}", json={"name": "Karla 2"}).json()["karaoke"] is True
+    assert admin.patch(f"/api/admin/profiles/{k['id']}", json={"name": "Karla 2", "karaoke": False}).json()["karaoke"] is False
+    assert admin.post("/api/projects", json={"song_id": song["id"]}, headers=HK).status_code == 200

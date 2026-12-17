@@ -78,7 +78,7 @@ function renderTop() {
   const who = document.getElementById("who");
   who.replaceChildren(...(S.profile ? [dot(S.profile.color), S.profile.name] : []));
   document.getElementById("switch").hidden = !S.profile;
-  document.getElementById("adminlink").textContent = S.admin ? "Voksen (logget ind)" : "Voksen";
+  document.getElementById("adminlink").textContent = S.admin ? "Admin (logget ind)" : "Admin";
 }
 document.getElementById("switch").addEventListener("click", () => { S.profile = null; LS.set("profile", null); renderTop(); location.hash = "#/"; });
 
@@ -91,6 +91,8 @@ async function router() {
     if (!S.cfg) await loadConfig();
     const needProfile = !path.startsWith("/admin");
     if (needProfile && !S.profile && path !== "/") { location.hash = "#/"; return; }
+    // karaokeprofil: kun sangvalg og syng med
+    if (S.profile && S.profile.karaoke && !/^\/(songs\/sing|sing\/[\w-]+|admin.*)?$/.test(path)) { location.hash = "#/songs/sing"; return; }
     for (const [re, fn] of routes) {
       const m = path.match(re);
       if (m) { await fn(...m.slice(1).map(decodeURIComponent)); $app.focus({ preventScroll: true }); return; }
@@ -101,6 +103,18 @@ async function router() {
   }
 }
 window.addEventListener("hashchange", router);
+// Hold skærmen tændt, mens man optager, synger eller laver beats (touch-enheder slukker ellers skærmen)
+let wakeLock = null;
+async function keepAwake() {
+  const need = /^#\/(record|sing|beat|songs\/(record|sing)|projects?)/.test(location.hash) || /\/(record|sing|beat)/.test(location.hash);
+  try {
+    if (need && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); }
+    else if (!need && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { /* ikke understøttet eller afvist */ }
+}
+window.addEventListener("hashchange", keepAwake);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+setTimeout(keepAwake, 600);
 
 /* ---------- profilvalg og forside ---------- */
 route(/^\/$/, async () => {
@@ -111,12 +125,12 @@ route(/^\/$/, async () => {
       h("p", { class: "eyebrow" }, "Familiens musikstudie"),
       h("h1", { text: "Hvem synger i dag?" }),
       ps.length
-        ? h("div", { class: "profiles" }, ps.map((p) => h("button", { class: "profile", onclick: () => { S.profile = p; LS.set("profile", p.id); renderTop(); location.hash = "#/home"; } }, dot(p.color), p.name)))
-        : h("div", { class: "hint" }, "Der er ingen profiler endnu. En voksen opretter dem under ", h("a", { href: "#/admin" }, "Voksen"), "."),
+        ? h("div", { class: "profiles" }, ps.map((p) => h("button", { class: "profile", onclick: () => { S.profile = p; LS.set("profile", p.id); renderTop(); location.hash = p.karaoke ? "#/songs/sing" : "#/home"; } }, dot(p.color), p.name, p.karaoke ? h("span", { class: "tag", style: "margin-left:auto" }, "Karaoke") : null)))
+        : h("div", { class: "hint" }, "Der er ingen profiler endnu. En admin opretter dem under ", h("a", { href: "#/admin" }, "Admin"), "."),
     );
     return;
   }
-  location.hash = "#/home";
+  location.hash = S.profile.karaoke ? "#/songs/sing" : "#/home";
 });
 
 route(/^\/home$/, async () => {
@@ -135,17 +149,18 @@ route(/^\/home$/, async () => {
 
 /* ---------- sangvalg ---------- */
 route(/^\/songs\/(record|sing)$/, async (mode) => {
-  const st = { q: "", letter: "", sort: LS.get("sort", "title"), genre: LS.get("genre", ""), folder: LS.get("folder", "") };
+  const st = { q: "", letter: "", sort: LS.get("sort", "title"), genre: LS.get("genre", ""), folder: LS.get("folder", ""), type: LS.get("type", "") };
   const list = h("div", { class: "list" });
   const letters = h("div", { class: "letters" });
   const count = h("p", { class: "muted" });
   const folderBar = h("div", { class: "letters" });
   const folderTools = h("div", { class: "folderbar" });
   const input = h("input", { type: "search", placeholder: "Søg på titel, kunstner eller genre", "aria-label": "Søg", autocomplete: "off" });
-  const sortSel = h("select", { "aria-label": "Sortér efter" }, [["title", "Titel"], ["artist", "Kunstner"], ["genre", "Genre"], ["new", "Nyeste"]].map(([v, t]) => h("option", { value: v, selected: st.sort === v }, t)));
+  const sortSel = h("select", { "aria-label": "Sortér efter" }, [["title", "Titel"], ["artist", "Kunstner"], ["genre", "Genre"], ["type", "Type"], ["new", "Nyeste"]].map(([v, t]) => h("option", { value: v, selected: st.sort === v }, t)));
   const genreSel = h("select", { "aria-label": "Genre" });
+  const typeSel = h("select", { "aria-label": "Type" });
   let data = null, openId = null;
-  const save = () => { LS.set("sort", st.sort); LS.set("genre", st.genre); LS.set("folder", st.folder); };
+  const save = () => { LS.set("sort", st.sort); LS.set("genre", st.genre); LS.set("folder", st.folder); LS.set("type", st.type); };
 
   async function newFolder(name, song) {
     try {
@@ -173,45 +188,48 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
     const names = (s.folders || []).map((id) => (data.folders.find((f) => f.id === id) || {}).name).filter(Boolean);
     const main = h("button", { class: "item", onclick: () => (location.hash = `#/${mode}/${s.id}`) },
       h("div", { class: "t" }, h("b", { text: s.title }), h("span", { text: [s.artist, s.genre, fmtTime(s.duration), s.key.label, names.length ? "Mappe: " + names.join(", ") : ""].filter(Boolean).join(" · ") })),
-      s.has_video ? h("span", { class: "tag" }, "Video") : null);
-    const mapBtn = h("button", { "aria-expanded": String(openId === s.id), onclick: () => { openId = openId === s.id ? null : s.id; load(); } }, "Mapper");
-    wrap.append(h("div", { style: "display:flex;align-items:center" }, main, h("div", { class: "side" }, mapBtn)));
-    if (openId === s.id) wrap.append(panelFor(s));
+      s.type ? h("span", { class: "tag" }, s.type) : null, s.has_video ? h("span", { class: "tag" }, "Video") : null);
+    const mapBtn = S.admin ? h("button", { "aria-expanded": String(openId === s.id), onclick: () => { openId = openId === s.id ? null : s.id; load(); } }, "Mapper") : null;
+    wrap.append(h("div", { style: "display:flex;align-items:center" }, main, mapBtn ? h("div", { class: "side" }, mapBtn) : null));
+    if (S.admin && openId === s.id) wrap.append(panelFor(s));
     return wrap;
   }
   async function load() {
-    const q = { q: st.q, letter: st.letter, sort: st.sort, genre: st.genre, folder: st.folder };
+    const q = { q: st.q, letter: st.letter, sort: st.sort, genre: st.genre, folder: st.folder, type: st.type };
     const r = data = await api("/songs?" + new URLSearchParams(q));
     if (st.folder && !r.folders.some((f) => f.id === st.folder)) { st.folder = ""; save(); return load(); }
     const kids = [];
     let last = null;
     for (const s of r.songs) {
-      const g = st.sort === "artist" ? (s.artist || "Uden kunstner") : st.sort === "genre" ? (s.genre || "Uden genre") : null;
+      const g = st.sort === "artist" ? (s.artist || "Uden kunstner") : st.sort === "genre" ? (s.genre || "Uden genre") : st.sort === "type" ? (s.type || "Uden type") : null;
       if (g !== null && g !== last) { kids.push(h("h3", { class: "grp", text: g })); last = g; }
       kids.push(row(s));
     }
-    list.replaceChildren(...(kids.length ? kids : [h("p", { class: "muted", style: "padding:20px 8px" }, r.total ? (st.folder ? "Mappen har ingen sange, der matcher. Brug knappen Mapper ved en sang for at lægge den i mappen." : "Ingen sange matcher. Prøv et andet ord.") : "Der er ingen sange endnu. Bed en voksen om at tilføje nogle.")]));
+    list.replaceChildren(...(kids.length ? kids : [h("p", { class: "muted", style: "padding:20px 8px" }, r.total ? (st.folder ? "Mappen har ingen sange, der matcher." + (S.admin ? " Brug knappen Mapper ved en sang for at lægge den i mappen." : "") : "Ingen sange matcher. Prøv et andet ord.") : "Der er ingen sange endnu. Bed en admin om at tilføje nogle.")]));
     folderBar.replaceChildren(h("button", { class: !st.folder ? "on" : "", onclick: () => { st.folder = ""; save(); load(); } }, "Alle sange"),
       ...r.folders.map((f) => h("button", { class: st.folder === f.id ? "on" : "", onclick: () => { st.folder = f.id; save(); load(); } }, `${f.name} (${f.count})`)),
-      h("button", { onclick: () => { const nm = h("input", { type: "text", placeholder: "Navn på mappen", maxlength: 40, "aria-label": "Navn på ny mappe" }); const ok = h("button", { class: "primary", onclick: () => nm.value.trim() && newFolder(nm.value.trim()) }, "Lav mappe"); folderTools.replaceChildren(nm, ok, h("button", { onclick: () => folderTools.replaceChildren() }, "Fortryd")); nm.focus(); } }, "Ny mappe"));
+      ...(!S.admin ? [] : [h("button", { onclick: () => { const nm = h("input", { type: "text", placeholder: "Navn på mappen", maxlength: 40, "aria-label": "Navn på ny mappe" }); const ok = h("button", { class: "primary", onclick: () => nm.value.trim() && newFolder(nm.value.trim()) }, "Lav mappe"); folderTools.replaceChildren(nm, ok, h("button", { onclick: () => folderTools.replaceChildren() }, "Fortryd")); nm.focus(); } }, "Ny mappe")]));
     const cur = r.folders.find((f) => f.id === st.folder);
-    if (cur && !folderTools.querySelector("input")) {
+    if (S.admin && cur && !folderTools.querySelector("input")) {
       folderTools.replaceChildren(h("span", { class: "muted", text: "Mappen " + cur.name + ":" }),
         h("button", { onclick: () => { const nm = h("input", { type: "text", value: cur.name, maxlength: 40, "aria-label": "Nyt navn" }); folderTools.replaceChildren(nm, h("button", { class: "primary", onclick: async () => { try { await api("/folders/" + cur.id, { method: "PATCH", json: { name: nm.value } }); folderTools.replaceChildren(); load(); } catch (e) { toast(e.message, true); } } }, "Gem navn"), h("button", { onclick: () => load() }, "Fortryd")); nm.focus(); } }, "Omdøb"),
         h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet mappen “${cur.name}”? Sangene bliver i studiet.`)) { try { await api("/folders/" + cur.id, { method: "DELETE" }); st.folder = ""; save(); folderTools.replaceChildren(); load(); } catch (e) { toast(e.message, true); } } } }, "Slet mappen"));
     } else if (!cur && !folderTools.querySelector("input")) folderTools.replaceChildren();
     genreSel.replaceChildren(h("option", { value: "" }, "Alle genrer"), ...r.genres.map((g) => h("option", { value: g.name === "-" ? "-" : g.name, selected: st.genre === g.name }, `${g.name === "-" ? "Uden genre" : g.name} (${g.count})`)));
     genreSel.value = st.genre;
+    typeSel.replaceChildren(h("option", { value: "" }, "Alle typer"), ...r.types.map((g) => h("option", { value: g.name, selected: st.type === g.name }, `${g.name === "-" ? "Uden type" : g.name} (${g.count})`)));
+    typeSel.value = st.type;
     const all = [["", "Alle"], ...r.letters.map((l) => [l, l])];
     letters.replaceChildren(...all.map(([v, t]) => h("button", { class: st.letter === v ? "on" : "", onclick: () => { st.letter = v; load(); } }, t)));
     count.textContent = r.songs.length + " af " + r.total + " sange" + (st.sort === "artist" ? ". Bogstaverne er kunstnerens første bogstav." : "");
   }
   sortSel.addEventListener("change", () => { st.sort = sortSel.value; st.letter = ""; save(); load(); });
   genreSel.addEventListener("change", () => { st.genre = genreSel.value; save(); load(); });
+  typeSel.addEventListener("change", () => { st.type = typeSel.value; save(); load(); });
   let tm; input.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { st.q = input.value; load(); }, 200); });
-  setPage(back("#/home"), h("p", { class: "eyebrow" }, mode === "record" ? "Optag en sang" : "Syng med"), h("h1", { text: "Vælg en sang" }),
+  setPage(...(S.profile.karaoke ? [] : [back("#/home")]), h("p", { class: "eyebrow" }, mode === "record" ? "Optag en sang" : S.profile.karaoke ? "Karaoke" : "Syng med"), h("h1", { text: "Vælg en sang" }),
     h("div", { class: "search" }, input), folderBar, folderTools,
-    h("div", { class: "filters" }, h("div", {}, h("label", {}, "Sortér efter"), sortSel), h("div", {}, h("label", {}, "Genre"), genreSel)),
+    h("div", { class: "filters" }, h("div", {}, h("label", {}, "Sortér efter"), sortSel), h("div", {}, h("label", {}, "Genre"), genreSel), h("div", {}, h("label", {}, "Type"), typeSel)),
     letters, count, list);
   await load(); input.focus();
 });
@@ -304,7 +322,7 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
   optWith.onclick = () => pickOrig(false); optQuiet.onclick = () => pickOrig(true);
   const origBox = h("div", {}, h("h3", { text: "Originalens sangstemme" }), h("div", { class: "fx" }, optWith, optQuiet));
   hints.append(h("div", { class: "hint" }, "Brug høretelefoner. Ellers hører mikrofonen sangen fra højttaleren, og stemmen bliver rodet."));
-  const dev = mic.id ? "" : "Mikrofon: computerens standard. En voksen kan vælge en anden under Voksen, Mikrofon.";
+  const dev = mic.id ? "" : "Mikrofon: computerens standard. En admin kan vælge en anden under Admin, Mikrofon.";
   if (dev) hints.append(h("p", { class: "muted", text: dev }));
   onLeave(() => { try { video.pause(); track.pause(); } catch (e) {} if (cap) cap.abort(); if (cap2) cap2.abort(); });
 
@@ -530,10 +548,10 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
         mine ? h("button", { class: "primary", onclick: save }, pr.saved ? "Gem igen" : "Gem sangen") : null,
         dl("mp3", "Hent som mp3"), dl("wav", "Hent som wav"), h("a", { class: "btn", href: `/api/projects/${pid}/export.zip` }, "Hent alt (zip)")),
       mine ? h("div", { class: "row" }, h("a", { class: "btn", href: "#/record/" + pr.song_id }, "Syng den igen"), h("button", { class: "danger", onclick: del }, "Slet sangen")) : null,
-      mine && S.admin ? voksen() : null,
+      mine && S.admin ? adminTuning() : null,
     );
   }
-  function voksen() {
+  function adminTuning() {
     const sl = (label, key, min, max, step, val, fmt) => {
       const out = h("span", { class: "muted", text: fmt(val) });
       const inp = h("input", { type: "range", min, max, step, value: val, "aria-label": label, oninput: () => { out.textContent = fmt(+inp.value); adv[key] = +inp.value; } });
@@ -541,7 +559,7 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
     };
     const ov = pr.overrides || {};
     const cur = S.cfg.presets.find((p) => p.id === preset) || {};
-    return h("details", {}, h("summary", {}, "Finjustering (voksen)"),
+    return h("details", {}, h("summary", {}, "Finjustering (admin)"),
       sl("Styrke (hvor hårdt tonen rettes)", "strength", 0, 1, 0.05, ov.strength ?? cur.strength ?? 0.8, (v) => Math.round(v * 100) + " %"),
       sl("Hastighed (0 = hård robotstemme)", "tau", 0, 300, 5, ov.tau_ms ?? cur.tau_ms ?? 40, (v) => v + " ms"),
       sl("Rum (efterklang)", "wet", 0, 0.6, 0.02, ov.reverb_wet ?? cur.reverb_wet ?? 0.15, (v) => Math.round(v * 100) + " %"),
@@ -568,7 +586,7 @@ route(/^\/admin(?:\/(\w+))?$/, async (tab) => {
   tab = tab || "overblik";
   const tabs = [["overblik", "Overblik"], ["sange", "Sange"], ["profiler", "Profiler"], ["mikrofon", "Mikrofon"], ["log", "Log"], ["konto", "Konto"]];
   const body = h("div");
-  setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Voksen"), h("h1", { text: "Styring" }),
+  setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Admin"), h("h1", { text: "Styring" }),
     h("div", { class: "tabs", role: "tablist" }, tabs.map(([k, t]) => h("button", { role: "tab", class: k === tab ? "on" : "", onclick: () => (location.hash = "#/admin/" + k) }, t))), body);
   const fn = { overblik: adminOverview, sange: adminSongs, profiler: adminProfiles, mikrofon: adminMic, log: adminLog, konto: adminAccount }[tab] || adminOverview;
   await fn(body);
@@ -582,7 +600,7 @@ function adminLogin() {
     try { await api("/admin/login", { method: "POST", json: { username: u.value, password: p.value } }); LS.set("adminUser", u.value); S.cfg = null; await loadConfig(); router(); }
     catch (er) { msg.textContent = er.message; msg.hidden = false; }
   }
-  setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Voksen"), h("h1", { text: "Log ind" }),
+  setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Admin"), h("h1", { text: "Log ind" }),
     h("form", { style: "max-width:380px", onsubmit: go }, h("div", { class: "field" }, h("label", { for: "u" }, "Brugernavn"), u), h("div", { class: "field" }, h("label", { for: "p" }, "Adgangskode"), p), msg, h("button", { class: "primary", type: "submit" }, "Log ind")));
 }
 
@@ -634,7 +652,7 @@ async function adminSongs(body) {
       const lines = r.changes.slice(0, 60).map((c) => h("details", {}, h("summary", { text: `${c.title}: ${c.fields.map((x) => x.field).join(", ")}` }),
         h("ul", {}, c.fields.map((x) => h("li", { text: `${x.field}: ${x.old || "(tom)"} → ${x.new || "(tom)"}` })))));
       csvBox.replaceChildren(
-        h("div", { class: "hint" }, `${r.total} rækker læst. ${r.changed} sange får ændringer, ${r.unchanged} er uændrede` + (r.errors.length ? `, ${r.errors.length} rækker har fejl` : "") + ". Intet er gemt endnu."),
+        h("div", { class: "hint" }, `${r.total} rækker læst${r.matched_by === "titel" ? " (matchet på titel, fordi kolonnen tag mangler)" : ""}. ${r.changed} sange får ændringer, ${r.unchanged} er uændrede` + (r.errors.length ? `, ${r.errors.length} rækker har fejl` : "") + ". Intet er gemt endnu."),
         ...(r.new_folders.length ? [h("p", { class: "muted", text: "Nye mapper bliver lavet: " + r.new_folders.join(", ") })] : []),
         ...(r.ignored_columns.length ? [h("p", { class: "muted", text: "Kolonner, der ikke bruges: " + r.ignored_columns.join(", ") })] : []),
         ...(r.errors.length ? [h("div", { class: "hint warn" }, h("b", { text: "Fejl" }), h("ul", {}, r.errors.slice(0, 30).map((e) => h("li", { text: `Linje ${e.line}: ${e.msg}` }))))] : []),
@@ -652,15 +670,16 @@ async function adminSongs(body) {
     const t = h("input", { type: "text", value: s.title, "aria-label": "Titel" }), a = h("input", { type: "text", value: s.artist, "aria-label": "Kunstner" });
     const tonic = h("select", { "aria-label": "Grundtone" }, S.cfg.note_names.map((n, i) => h("option", { value: i, selected: s.key.tonic === i }, n)));
     const genre = h("select", { "aria-label": "Genre" }, [h("option", { value: "" }, "Uden genre"), ...S.cfg.genres.map((g) => h("option", { value: g, selected: s.genre === g }, g))]);
+    const typ = h("select", { "aria-label": "Type" }, [h("option", { value: "" }, "Uden type"), ...S.cfg.types.map((g) => h("option", { value: g, selected: s.type === g }, g))]);
     const mode = h("select", { "aria-label": "Dur eller mol" }, [["major", "dur"], ["minor", "mol"], ["chromatic", "alle toner"]].map(([v, l]) => h("option", { value: v, selected: s.key.mode === v }, l)));
     const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(e.message, true); } };
-    return h("details", {}, h("summary", {}, `${s.artist ? s.artist + " – " : ""}${s.title}  (${s.genre ? s.genre + ", " : ""}${fmtTime(s.duration)}, ${s.key.label}${s.demo ? ", øvesang" : ""})`),
+    return h("details", {}, h("summary", {}, `${s.artist ? s.artist + " – " : ""}${s.title}  (${s.type ? s.type + ", " : ""}${s.genre ? s.genre + ", " : ""}${fmtTime(s.duration)}, ${s.key.label}${s.demo ? ", øvesang" : ""})`),
       h("div", { class: "stack", style: "padding-top:14px" },
-        h("div", { class: "field" }, h("label", {}, "Titel"), t), h("div", { class: "field" }, h("label", {}, "Kunstner"), a), h("div", { class: "field" }, h("label", {}, "Genre (pop, rock, metal, klassisk med mere)"), genre),
+        h("div", { class: "field" }, h("label", {}, "Titel"), t), h("div", { class: "field" }, h("label", {}, "Kunstner"), a), h("div", { class: "field" }, h("label", {}, "Genre (pop, rock, metal, klassisk med mere)"), genre), h("div", { class: "field" }, h("label", {}, "Type (karaoke, original, cover eller lyrics)"), typ),
         h("div", { class: "row" }, h("div", {}, h("label", {}, "Toneart"), tonic), h("div", {}, h("label", {}, "Dur / mol"), mode)),
         h("p", { class: "muted", text: `Fil: ${s.file} · ${fmtSize(s.size)} · bruges af ${s.uses} optagelser` }),
         h("div", { class: "row" },
-          h("button", { class: "primary", onclick: () => act(() => api("/admin/songs/" + s.id, { method: "PATCH", json: { title: t.value, artist: a.value, genre: genre.value, tonic: +tonic.value, mode: mode.value } }), "Gemt. Filen er omdøbt.") }, "Gem"),
+          h("button", { class: "primary", onclick: () => act(() => api("/admin/songs/" + s.id, { method: "PATCH", json: { title: t.value, artist: a.value, genre: genre.value, type: typ.value, tonic: +tonic.value, mode: mode.value } }), "Gemt. Filen er omdøbt.") }, "Gem"),
           h("button", { onclick: () => act(() => api(`/admin/songs/${s.id}/detect-key`, { method: "POST" }), "Toneart gættet igen") }, "Gæt toneart igen"),
           h("a", { class: "btn", href: `/#/sing/${s.id}` }, "Prøv sangen"),
           h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet “${s.title}” fra studiet? Originalfilen andre steder røres ikke.`)) act(() => api("/admin/songs/" + s.id, { method: "DELETE" }), "Sangen er slettet"); } }, "Slet"))));
@@ -668,7 +687,7 @@ async function adminSongs(body) {
   let tm; q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(load, 200); });
   body.replaceChildren(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => fileIn.click() }, "Læg sange ind"), scan, fileIn), prog,
     h("div", { class: "row", style: "margin-top:10px" }, h("a", { class: "btn", href: "/api/admin/songs.csv", download: "" }, "Hent alle sange som CSV"), h("button", { onclick: () => csvIn.click() }, "Opdatér fra CSV"), csvIn),
-    h("p", { class: "muted", text: "CSV åbnes i Excel. Ret titel, kunstner, genre, mapper (flere skilles med |), toneart og dur_mol. Kolonnen tag er sangens id og må ikke ændres. Du ser alle ændringer, før de gemmes." }), csvBox,
+    h("p", { class: "muted", text: "CSV åbnes i Excel. Ret titel, kunstner, genre, type, mappe (flere skilles med |), toneart og dur_mol. Kolonnen tag er sangens id og må ikke ændres. Mangler tag, matches sangen på titlen. Du ser alle ændringer, før de gemmes." }), csvBox,
     h("div", { class: "hint", style: "margin:14px 0" }, "Videofiler (mp4) med tekst kan lægges direkte ind. Lyden bruges som musik, og videoen vises, når der synges.",
       S.cfg.metube_url ? [" Hent nye sange med ", h("a", { href: S.cfg.metube_url, target: "_blank", rel: "noopener" }, "MeTube"), ". De dukker op her af sig selv om få minutter."] : null), q, list);
   await load();
@@ -677,17 +696,20 @@ async function adminSongs(body) {
 async function adminProfiles(body) {
   const name = h("input", { type: "text", maxlength: "24", placeholder: "Navn", "aria-label": "Navn" });
   const color = h("select", { "aria-label": "Farve" }, S.cfg.colors.map((c) => h("option", { value: c }, c)));
+  const kar = h("input", { type: "checkbox", id: "newkar", "aria-label": "Kun karaoke" });
   const list = h("div", { class: "list" });
   async function reload() { await loadConfig(); draw(); }
   function draw() {
     list.replaceChildren(...S.cfg.profiles.map((p) => h("div", { class: "item" }, dot(p.color), h("div", { class: "t" }, h("b", { text: p.name })),
+      p.karaoke ? h("span", { class: "tag" }, "Karaoke") : null,
+      h("button", { onclick: async () => { try { await api("/admin/profiles/" + p.id, { method: "PATCH", json: { name: p.name, color: p.color, karaoke: !p.karaoke } }); reload(); } catch (e) { toast(e.message, true); } } }, p.karaoke ? "Giv alle funktioner" : "Kun karaoke"),
       h("button", { onclick: async () => { const n = prompt("Nyt navn", p.name); if (n) { try { await api("/admin/profiles/" + p.id, { method: "PATCH", json: { name: n, color: p.color } }); reload(); } catch (e) { toast(e.message, true); } } } }, "Omdøb"),
       h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet profilen ${p.name}?`)) try { await api("/admin/profiles/" + p.id, { method: "DELETE" }); reload(); } catch (e) { toast(e.message, true); } } }, "Slet"))));
     if (!S.cfg.profiles.length) list.append(h("p", { class: "muted", style: "padding:16px 8px" }, "Ingen profiler endnu."));
   }
-  body.replaceChildren(h("div", { class: "row" }, h("div", { style: "flex:1;min-width:180px" }, name), h("div", {}, color),
-    h("button", { class: "primary", onclick: async () => { if (!name.value.trim()) return; try { await api("/admin/profiles", { method: "POST", json: { name: name.value, color: color.value } }); name.value = ""; reload(); } catch (e) { toast(e.message, true); } } }, "Opret profil")),
-    h("p", { class: "muted" }, "Børnene vælger sig selv uden kode. Alle kan høre alle sange, men kun ejeren og en voksen kan slette."), list);
+  body.replaceChildren(h("div", { class: "row" }, h("div", { style: "flex:1;min-width:180px" }, name), h("div", {}, color), h("label", { for: "newkar", style: "display:flex;align-items:center;gap:10px;margin:0" }, kar, "Kun karaoke"),
+    h("button", { class: "primary", onclick: async () => { if (!name.value.trim()) return; try { await api("/admin/profiles", { method: "POST", json: { name: name.value, color: color.value, karaoke: kar.checked } }); kar.checked = false; name.value = ""; reload(); } catch (e) { toast(e.message, true); } } }, "Opret profil")),
+    h("p", { class: "muted" }, "Børnene vælger sig selv uden kode. Alle kan høre alle sange, men kun ejeren og en admin kan slette. En karaokeprofil ser kun sangvalget og Syng med: ingen optagelse, effekter eller beats."), list);
   draw();
 }
 

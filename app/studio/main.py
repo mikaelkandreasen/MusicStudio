@@ -43,6 +43,15 @@ class SongPatch(BaseModel):
     artist: Optional[str] = Field(default=None, max_length=120)
     tonic: Optional[int] = Field(default=None, ge=0, le=11)
     mode: Optional[str] = None
+    genre: Optional[str] = Field(default=None, max_length=30)
+
+
+class FolderIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class SongFoldersIn(BaseModel):
+    folders: list[str] = Field(default_factory=list, max_length=100)
 
 
 class ProjectIn(BaseModel):
@@ -166,6 +175,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         v = {
             "id": s["id"], "title": s["title"], "artist": s.get("artist", ""), "has_video": s.get("has_video", False),
             "duration": s.get("duration", 0), "added": s.get("added", 0), "demo": bool(s.get("demo")),
+            "genre": s.get("genre", ""), "folders": s.get("folders", []),
             "key": {**key, "label": keydetect.key_label(key.get("tonic"), key.get("mode"))},
         }
         if admin:
@@ -208,15 +218,91 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "default_preset": presets.DEFAULT_PRESET,
             "note_names": keydetect.NOTE_NAMES,
             "colors": PROFILE_COLORS,
+            "genres": songs.GENRES,
             "admin": bool(admin_user(request)),
             "metube_url": cfg.metube_url if admin_user(request) else "",
             "profiles": [{"id": p["id"], "name": p["name"], "color": p["color"]} for p in store.profiles()],
         }
 
     @app.get("/api/songs")
-    def list_songs(q: str = "", letter: str = "", sort: str = "title"):
-        res = store.search_songs(q, letter, sort)
-        return {"songs": [song_view(s) for s in res], "letters": store.letters(), "total": len(store.songs)}
+    def list_songs(q: str = "", letter: str = "", sort: str = "title", genre: str = "", folder: str = ""):
+        if sort not in ("title", "artist", "genre", "new"):
+            sort = "title"
+        res = store.search_songs(q, letter, sort, genre, folder)
+        gc: dict[str, int] = {}
+        fc: dict[str, int] = {}
+        for s in store.songs.values():
+            gc[s.get("genre") or "-"] = gc.get(s.get("genre") or "-", 0) + 1
+            for f in s.get("folders") or []:
+                fc[f] = fc.get(f, 0) + 1
+        order = {g: i for i, g in enumerate(songs.GENRES)}
+        return {
+            "songs": [song_view(s) for s in res], "letters": store.letters(sort), "total": len(store.songs),
+            "genres": [{"name": g, "count": c} for g, c in sorted(gc.items(), key=lambda x: (x[0] == "-", order.get(x[0], 99)))],
+            "folders": [{"id": f["id"], "name": f["name"], "owner": f.get("owner", ""), "count": fc.get(f["id"], 0)} for f in sorted(store.folders(), key=lambda f: f["name"].lower())],
+        }
+
+    def folder_actor(request: Request) -> str:
+        if admin_user(request):
+            return "admin"
+        p = me_profile(request)
+        if not p:
+            raise HTTPException(400, "Vælg en profil først")
+        return p["id"]
+
+    def folder_or_404(fid: str) -> dict:
+        f = next((f for f in store.folders() if f["id"] == fid), None)
+        if not f:
+            raise HTTPException(404, "Mappen findes ikke")
+        return f
+
+    @app.post("/api/folders")
+    def folder_new(body: FolderIn, request: Request):
+        who = folder_actor(request)
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(400, "Mappen skal have et navn")
+        with store.lock:
+            if any(f["name"].lower() == name.lower() for f in store.folders()):
+                raise HTTPException(409, "Der findes allerede en mappe med det navn")
+            f = {"id": new_id(), "name": name, "owner": who, "created": now()}
+            store.folders().append(f)
+            store.save_db()
+        return f
+
+    @app.patch("/api/folders/{fid}")
+    def folder_rename(fid: str, body: FolderIn, request: Request):
+        who = folder_actor(request)
+        f = folder_or_404(fid)
+        if who != "admin" and f.get("owner") != who:
+            raise HTTPException(403, "Kun den, der har lavet mappen, kan ændre den")
+        name = body.name.strip()
+        with store.lock:
+            if any(x["name"].lower() == name.lower() and x["id"] != fid for x in store.folders()):
+                raise HTTPException(409, "Der findes allerede en mappe med det navn")
+            f["name"] = name
+            store.save_db()
+        return f
+
+    @app.delete("/api/folders/{fid}")
+    def folder_delete(fid: str, request: Request):
+        who = folder_actor(request)
+        f = folder_or_404(fid)
+        if who != "admin" and f.get("owner") != who:
+            raise HTTPException(403, "Kun den, der har lavet mappen, kan slette den")
+        store.delete_folder(fid)
+        return {"ok": True}
+
+    @app.put("/api/songs/{sid}/folders")
+    def song_set_folders(sid: str, body: SongFoldersIn, request: Request):
+        folder_actor(request)
+        s = store.songs.get(sid)
+        if not s:
+            raise HTTPException(404, "Sangen findes ikke")
+        valid = {f["id"] for f in store.folders()}
+        s["folders"] = [f for f in dict.fromkeys(body.folders) if f in valid]
+        store.save_song(s)
+        return song_view(s)
 
     @app.get("/api/songs/{sid}")
     def one_song(sid: str):
@@ -375,7 +461,9 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             raise HTTPException(404, "Sangen findes ikke")
         if body.mode is not None and body.mode not in ("major", "minor", "chromatic"):
             raise HTTPException(400, "Ukendt toneart")
-        s = songs.update_song(store, sid, body.title, body.artist, body.tonic, body.mode)
+        if body.genre is not None and body.genre not in songs.GENRES and body.genre != "":
+            raise HTTPException(400, "Ukendt genre")
+        s = songs.update_song(store, sid, body.title, body.artist, body.tonic, body.mode, body.genre)
         store.audit("admin", "sang ændret", sid, ip_of(request))
         return song_view(s, admin=True)
 

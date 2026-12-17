@@ -158,18 +158,26 @@ class Store:
             self.songs.pop(sid, None)
             shutil.rmtree(self.song_dir(sid), ignore_errors=True)
 
-    def search_songs(self, q: str = "", letter: str = "", sort: str = "title") -> list[dict]:
+    def search_songs(self, q: str = "", letter: str = "", sort: str = "title", genre: str = "", folder: str = "") -> list[dict]:
         toks = [t for t in fold(q).split(" ") if t]
         res = []
         for s in self.songs.values():
             hay = s.get("_hay")
             if hay is None:
-                hay = fold(f"{s.get('title','')} {s.get('artist','')}")
+                hay = fold(f"{s.get('title','')} {s.get('artist','')} {s.get('genre','')}")
                 s["_hay"] = hay
             if toks and not all(t in hay for t in toks):
                 continue
+            if genre:
+                if genre == "-":
+                    if s.get("genre"):
+                        continue
+                elif s.get("genre") != genre:
+                    continue
+            if folder and folder not in (s.get("folders") or []):
+                continue
             if letter:
-                first = fold(s.get("title", ""))[:1]
+                first = fold(s.get("artist", "") if sort == "artist" else s.get("title", ""))[:1]
                 if letter == "#":
                     if first.isalpha():
                         continue
@@ -179,17 +187,32 @@ class Store:
         if sort == "new":
             res.sort(key=lambda s: -s.get("added", 0))
         elif sort == "artist":
-            res.sort(key=lambda s: (fold(s.get("artist", "")), fold(s.get("title", ""))))
+            res.sort(key=lambda s: (not s.get("artist"), fold(s.get("artist", "")), fold(s.get("title", ""))))
+        elif sort == "genre":
+            res.sort(key=lambda s: (not s.get("genre"), fold(s.get("genre", "")), fold(s.get("artist", "")), fold(s.get("title", ""))))
         else:
             res.sort(key=lambda s: (fold(s.get("title", "")), fold(s.get("artist", ""))))
         return res
 
-    def letters(self) -> list[str]:
+    def letters(self, sort: str = "title") -> list[str]:
         out = set()
         for s in self.songs.values():
-            f = fold(s.get("title", ""))[:1]
+            f = fold(s.get("artist", "") if sort == "artist" else s.get("title", ""))[:1]
             out.add(f.upper() if f.isalpha() else "#")
         return sorted(out)
+
+    # ---------- mapper ----------
+    def folders(self) -> list[dict]:
+        return self.db.setdefault("folders", [])
+
+    def delete_folder(self, fid: str) -> None:
+        with self.lock:
+            self.db["folders"] = [f for f in self.folders() if f["id"] != fid]
+            self.save_db()
+            for s in list(self.songs.values()):
+                if fid in (s.get("folders") or []):
+                    s["folders"] = [x for x in s["folders"] if x != fid]
+                    self.save_song(s)
 
     # ---------- projekter ----------
     def project_file(self, pid: str) -> Path:

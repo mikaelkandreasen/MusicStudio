@@ -1,4 +1,4 @@
-/* SAEM design tokens (lys og mørk tilstand) – kilde: SAEM_Brandguide, hjemmesiden og Samkørsel.
+/* SAEM design tokens (lys og mørk tilstand; valgfri grøn palette) – kilde: SAEM_Brandguide, hjemmesiden og Samkørsel.
    © 2026 Mikael Kældsø Andreasen / SAEM. Alle rettigheder forbeholdes – se LICENSE-DESIGN.md. Fonte: SIL OFL 1.1.
    Brug: <script src="theme.js"></script> i <head> (før CSS tegnes), derefter denne fil. */
 @font-face{font-family:"SAEM Normal";src:url("fonts/SAEM-Normal-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
@@ -23,6 +23,16 @@
   --saem-dark-head:#081729; --saem-dark-line:#2C4467;
   --saem-dark-warn:#F2A877; --saem-dark-warn-soft:#3F2A22; --saem-dark-success:#8CC9A8;
 
+  /* Grøn palette (valgfri): RAL 6020 Chromgrøn og RAL 6018 Gulgrøn (skærmværdier, ikke trykfarver) */
+  --saem-green:#37422F; --saem-green-bright:#57A639;
+  --saem-green-card:#435039; --saem-green-soft:#4C5A42; --saem-green-side:#2D3626; --saem-green-head:#1F271B;
+  --saem-green-line:#566649; --saem-green-text:#D3DCC8; --saem-green-muted:#B8C5AB; --saem-green-nav:#E3EAD9;
+  --saem-green-outline:#8C9C7C; --saem-green-deepline:#4D5B42;
+  --saem-green-warn:#F7B98F; --saem-green-warn-soft:#46301F; --saem-green-ok:#A8D585;
+  --saem-lgreen-bg:#F4F7EE; --saem-lgreen-band:#E6EDDA; --saem-lgreen-line:#C9D4BB;
+  --saem-lgreen-ink:#14230C; --saem-lgreen-text:#2F4222; --saem-lgreen-muted:#5B6B4E; --saem-lgreen-accent:#357020;
+  --saem-green-bright-hover:#4D9230;
+
   /* Typografi og form */
   --font-display:"SAEM Normal",Georgia,"Times New Roman",serif;
   --font-hand:"SAEM Hand",Georgia,serif;
@@ -45,6 +55,10 @@
   --accent:var(--saem-gold-dark);  /* accent-TEKST og links */
   --btn:var(--saem-navy); --btn-ink:#fff;
   --head:var(--saem-navy); --head-ink:var(--saem-stone);   /* sidehoved er navy i begge tilstande */
+  /* "Dybe" flader (hero, sidehoved, footer, nøgletal): samme i begge tilstande, skifter kun med paletten */
+  --deep:var(--saem-navy); --deep-text:var(--saem-on-navy-text); --deep-muted:var(--saem-on-navy-muted);
+  --deep-nav:var(--saem-on-navy-nav); --deep-line:var(--saem-on-navy-line); --deep-outline:var(--saem-on-navy-outline);
+  --deep-btn:var(--saem-gold); --deep-btn-ink:var(--saem-navy); --deep-btn-hover:#B8955A;
   --warn:var(--saem-danger); --warn-soft:var(--saem-danger-soft); --ok:var(--saem-success);
   color-scheme:light;
 }
@@ -64,6 +78,41 @@
     --line:var(--saem-dark-line); --rule:var(--saem-on-navy-muted); --accent:var(--saem-gold);
     --btn:var(--saem-gold); --btn-ink:var(--saem-navy); --head:var(--saem-dark-head); --head-ink:var(--saem-stone);
     --warn:var(--saem-dark-warn); --warn-soft:var(--saem-dark-warn-soft); --ok:var(--saem-dark-success);
+    color-scheme:dark;
+  }
+}
+
+/* ---------- 3b. GRØN palette (valgfri): data-palette="green" ----------
+   Lys + grøn  = RAL 6018-accent på lysegrøn sten, dybe flader i RAL 6020.
+   Mørk + grøn = RAL 6020 som sidebaggrund i stedet for navy. Guld bevares som accent på mørke flader.
+   Logo, ikoner og elementer er de samme (on-light / on-dark). */
+:root[data-palette=green]{
+  --bg:var(--saem-lgreen-bg); --surface:#fff; --band:var(--saem-lgreen-band); --soft:var(--saem-lgreen-band); --side:var(--saem-lgreen-band);
+  --ink:var(--saem-lgreen-ink); --text:var(--saem-lgreen-text); --muted:var(--saem-lgreen-muted); --line:var(--saem-lgreen-line);
+  --rule:var(--saem-green); --accent:var(--saem-lgreen-accent);
+  --btn:var(--saem-green-bright); --btn-ink:var(--saem-lgreen-ink);
+  --head:var(--saem-green); --head-ink:var(--saem-stone);
+  --warn:var(--saem-danger); --warn-soft:var(--saem-danger-soft); --ok:var(--saem-success);
+  --deep:var(--saem-green); --deep-text:var(--saem-green-text); --deep-muted:var(--saem-green-muted);
+  --deep-nav:var(--saem-green-nav); --deep-line:var(--saem-green-deepline); --deep-outline:var(--saem-green-outline);
+  --deep-btn:var(--saem-gold); --deep-btn-ink:var(--saem-green); --deep-btn-hover:#B8955A;
+  color-scheme:light;
+}
+:root[data-palette=green][data-theme=dark]{
+  --bg:var(--saem-green); --surface:var(--saem-green-card); --band:var(--saem-green-side); --soft:var(--saem-green-soft);
+  --side:var(--saem-green-side); --ink:var(--saem-stone); --text:var(--saem-green-text); --muted:var(--saem-green-muted);
+  --line:var(--saem-green-line); --rule:var(--saem-green-muted); --accent:var(--saem-gold);
+  --btn:var(--saem-gold); --btn-ink:var(--saem-green); --head:var(--saem-green-head); --head-ink:var(--saem-stone);
+  --warn:var(--saem-green-warn); --warn-soft:var(--saem-green-warn-soft); --ok:var(--saem-green-ok);
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:dark){
+  :root[data-palette=green]:not([data-theme=light]){
+    --bg:var(--saem-green); --surface:var(--saem-green-card); --band:var(--saem-green-side); --soft:var(--saem-green-soft);
+    --side:var(--saem-green-side); --ink:var(--saem-stone); --text:var(--saem-green-text); --muted:var(--saem-green-muted);
+    --line:var(--saem-green-line); --rule:var(--saem-green-muted); --accent:var(--saem-gold);
+    --btn:var(--saem-gold); --btn-ink:var(--saem-green); --head:var(--saem-green-head); --head-ink:var(--saem-stone);
+    --warn:var(--saem-green-warn); --warn-soft:var(--saem-green-warn-soft); --ok:var(--saem-green-ok);
     color-scheme:dark;
   }
 }

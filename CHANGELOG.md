@@ -1,5 +1,13 @@
 # Ændringslog
 
+## 0.4.0 – 17. december 2026
+- Farveskift: knappen Farve i toppen skifter mellem navy og grøn (RAL 6020 og 6018), efter SAEM-designet. Valget huskes i browseren og virker i både lys og mørk tilstand.
+- Fuld skærm: knappen i toppen skifter til fuld skærm og tilbage (skjult i browsere, der ikke understøtter det).
+- Mapper: alle profiler kan lave mapper og lægge sange i dem med knappen Mapper ved hver sang. Mappen kan omdøbes og slettes af den, der lavede den, eller af en voksen. Sangene bliver i studiet, når en mappe slettes.
+- Søgning og sortering: søg på titel, kunstner og genre, sortér efter titel, kunstner, genre eller nyeste, og filtrér på genre og mappe. Listen deles op under kunstner eller genre, og bogstav-knapperne følger sorteringen. Valget huskes.
+- Genre: nyt felt på hver sang (Pop, Rock, Metal, Klassisk, Hiphop, Country, Jazz, Dance, Disco, Børnesange, Julesange, Musical, Dansk, Andet). Voksne sætter den under Voksen, Sange. Findes der en genre i filens egne oplysninger, bruges den ved import, når den kan genkendes.
+- Logoet i toppen vises nu også i lys tilstand.
+
 ## 0.3.0 – 17. december 2026
 - Nyt: Lav et beat. Man vælger et tempo, synger til et klik (først fire indtællingsklik) og trykker Stop. Studiet finder toneart ud fra stemmen og vælger de akkordrækker, der passer bedst.
 - Otte beat-forslag at høre sammen med stemmen: Pop, Dance, Hiphop, Ballade, Lo-fi, Rock, Disco og Trap. Beatene er syntetiske og lyder som en demo.

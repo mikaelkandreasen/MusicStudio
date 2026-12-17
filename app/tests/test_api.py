@@ -287,3 +287,40 @@ def test_beat_for_vocal(admin, cfg):
     j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "pop", "music": "bas"}, headers=H2).json())
     assert j["status"] == "done", j
     assert admin.get(f"/api/projects/{pid}/mix.mp3").status_code == 200
+
+
+def test_folders_genres_sort_search(admin, tmp_path):
+    import numpy as np, soundfile as sf
+    names = [("Metallica - One.wav", "Metal"), ("Abba - Dancing Queen.wav", "Disco"), ("Zorro - Tango.wav", "Pop")]
+    ids = {}
+    for n, g in names:
+        f = tmp_path / n
+        sf.write(str(f), (0.2 * np.sin(2 * np.pi * 330 * np.arange(44100 * 4) / 44100)).astype("float32"), 44100)
+        s = admin.post("/api/admin/songs", files={"file": (n, f.read_bytes(), "audio/wav")}, headers=H).json()
+        assert admin.patch(f"/api/admin/songs/{s['id']}", json={"genre": g}, headers=H).status_code == 200
+        ids[n.split(" - ")[0]] = s["id"]
+    assert admin.patch(f"/api/admin/songs/{ids['Abba']}", json={"genre": "Findes ikke"}, headers=H).status_code == 400
+    r = admin.get("/api/songs?sort=artist").json()
+    arts = [s["artist"] for s in r["songs"] if s["artist"]]
+    assert arts[0] == "Abba" and arts.index("Metallica") < arts.index("Zorro")
+    assert {"A", "M", "Z"} <= set(r["letters"]) and set(r["letters"]) != set(admin.get("/api/songs?sort=title").json()["letters"])
+    assert [s["artist"] for s in admin.get("/api/songs?sort=artist&letter=M").json()["songs"]] == ["Metallica"]
+    g = admin.get("/api/songs?sort=genre").json()
+    assert {x["name"] for x in g["genres"]} >= {"Metal", "Disco", "Pop"}
+    assert [s["artist"] for s in admin.get("/api/songs?genre=Metal").json()["songs"]] == ["Metallica"]
+    assert [s["artist"] for s in admin.get("/api/songs?q=disco").json()["songs"]] == ["Abba"]   # søg på genre
+    p = admin.post("/api/admin/profiles", json={"name": "Mappe"}).json()
+    q = admin.post("/api/admin/profiles", json={"name": "Anden"}).json()
+    HP, HQ = {**H, "X-Profile": p["id"]}, {**H, "X-Profile": q["id"]}
+    admin.post("/api/admin/logout")
+    assert admin.post("/api/folders", json={"name": "Uden profil"}).status_code == 400
+    f = admin.post("/api/folders", json={"name": "Fest"}, headers=HP).json()
+    assert admin.post("/api/folders", json={"name": "fest"}, headers=HP).status_code == 409
+    assert admin.put(f"/api/songs/{ids['Abba']}/folders", json={"folders": [f["id"], "ukendt"]}, headers=HQ).json()["folders"] == [f["id"]]
+    assert [s["artist"] for s in admin.get(f"/api/songs?folder={f['id']}").json()["songs"]] == ["Abba"]
+    assert [x["count"] for x in admin.get("/api/songs").json()["folders"] if x["id"] == f["id"]] == [1]
+    assert admin.patch(f"/api/folders/{f['id']}", json={"name": "Fødselsdag"}, headers=HQ).status_code == 403
+    assert admin.patch(f"/api/folders/{f['id']}", json={"name": "Fødselsdag"}, headers=HP).status_code == 200
+    assert admin.delete(f"/api/folders/{f['id']}", headers=HQ).status_code == 403
+    assert admin.delete(f"/api/folders/{f['id']}", headers=HP).status_code == 200
+    assert admin.get(f"/api/songs/{ids['Abba']}").json()["folders"] == []

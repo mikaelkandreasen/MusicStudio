@@ -13,6 +13,23 @@ from .store import Store, new_id, now, safe_filename
 EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
 
 
+GENRES = ["Pop", "Rock", "Metal", "Klassisk", "Hiphop", "Country", "Jazz", "Dance", "Disco", "Børnesange", "Julesange", "Musical", "Dansk", "Andet"]
+_GENRE_WORDS = [
+    ("Metal", ("metal",)), ("Rock", ("rock", "punk", "grunge", "indie")), ("Klassisk", ("klassisk", "classical", "opera", "barok")),
+    ("Hiphop", ("hip hop", "hip-hop", "hiphop", "rap", "r&b", "rnb")), ("Country", ("country", "folk")), ("Jazz", ("jazz", "blues", "swing")),
+    ("Disco", ("disco", "funk")), ("Dance", ("dance", "electro", "house", "techno", "edm")), ("Børnesange", ("børn", "child", "kids")),
+    ("Julesange", ("jul", "christmas", "xmas")), ("Musical", ("musical", "soundtrack", "film")), ("Pop", ("pop",)),
+]
+
+
+def genre_from_tag(tag: str) -> str:
+    t = (tag or "").lower()
+    for name, words in _GENRE_WORDS:
+        if any(w in t for w in words):
+            return name
+    return ""
+
+
 def guess_title_artist(stem: str) -> tuple[str, str]:
     s = re.sub(r"[_]+", " ", stem).strip()
     s = re.sub(r"\s+", " ", s)
@@ -60,6 +77,8 @@ def import_file(store: Store, src: Path, title: str | None = None, artist: str |
         g_title, g_artist = guess_title_artist(stem)
         title = (title or g_title).strip()[:120] or "Ukendt sang"
         artist = (artist if artist is not None else g_artist).strip()[:120]
+        if not artist and info.get("tags", {}).get("artist"):
+            artist = info["tags"]["artist"].strip()[:120]
         fname = _unique(d, _media_name(title, artist, ext))
         tmp_media.rename(d / fname)
         song = {
@@ -69,6 +88,8 @@ def import_file(store: Store, src: Path, title: str | None = None, artist: str |
             "file": fname,
             "ext": ext,
             "has_video": bool(info["has_video"]),
+            "genre": genre_from_tag(info.get("tags", {}).get("genre", "")),
+            "folders": [],
             "duration": round(info["duration"], 2),
             "key": {**key, "source": "auto"},
             "added": now(),
@@ -81,7 +102,7 @@ def import_file(store: Store, src: Path, title: str | None = None, artist: str |
         raise
 
 
-def update_song(store: Store, sid: str, title: str | None, artist: str | None, tonic, mode) -> dict:
+def update_song(store: Store, sid: str, title: str | None, artist: str | None, tonic, mode, genre: str | None = None) -> dict:
     with store.lock:
         s = store.songs[sid]
         d = store.song_dir(sid)
@@ -89,6 +110,8 @@ def update_song(store: Store, sid: str, title: str | None, artist: str | None, t
             s["title"] = title.strip()[:120]
         if artist is not None:
             s["artist"] = artist.strip()[:120]
+        if genre is not None:
+            s["genre"] = genre if genre in GENRES else ""
         new_name = _unique(d, _media_name(s["title"], s["artist"], s["ext"]), own=d / s["file"])
         if new_name != s["file"]:
             (d / s["file"]).rename(d / new_name)  # filen følger navnet fremover

@@ -41,7 +41,11 @@ def probe(path: Path) -> dict:
         for s in streams
     )
     dur = float((info.get("format") or {}).get("duration") or 0.0)
-    return {"duration": dur, "has_video": has_video, "has_audio": has_audio}
+    tags = {}
+    for src in [s.get("tags") or {} for s in streams] + [(info.get("format") or {}).get("tags") or {}]:
+        for k, v in src.items():
+            tags.setdefault(str(k).lower(), str(v))
+    return {"duration": dur, "has_video": has_video, "has_audio": has_audio, "tags": tags}
 
 
 def extract_backing(src: Path, dst: Path) -> None:

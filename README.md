@@ -56,3 +56,6 @@ Læg en musikvideo ind som en hvilken som helst sang. På optagesiden vælger ma
 
 ## Lav et beat til en stemme
 På forsiden: Lav et beat. Vælg tempo, syng til klikket, og tryk Stop. Studiet finder tonearten ud fra stemmen og foreslår otte beats i samme toneart og tempo. Hør dem sammen med stemmen, og tryk Brug det her beat. Beatet bliver en sang, og stemme og musik kan ændres som sædvanligt.
+
+## Mapper, genre og søgning
+På sangvalget kan man søge, sortere (titel, kunstner, genre, nyeste) og filtrere på genre og mappe. Knappen Mapper ved en sang lægger den i en eller flere mapper. Genre sættes af en voksen under Voksen, Sange. Knapperne Farve og Fuld skærm sidder i toppen.

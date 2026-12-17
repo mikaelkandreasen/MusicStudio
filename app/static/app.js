@@ -135,25 +135,96 @@ route(/^\/home$/, async () => {
 
 /* ---------- sangvalg ---------- */
 route(/^\/songs\/(record|sing)$/, async (mode) => {
-  const st = { q: "", letter: "", sort: "title" };
+  const st = { q: "", letter: "", sort: LS.get("sort", "title"), genre: LS.get("genre", ""), folder: LS.get("folder", "") };
   const list = h("div", { class: "list" });
   const letters = h("div", { class: "letters" });
   const count = h("p", { class: "muted" });
-  const input = h("input", { type: "search", placeholder: "Søg på titel eller kunstner", "aria-label": "Søg", autocomplete: "off" });
+  const folderBar = h("div", { class: "letters" });
+  const folderTools = h("div", { class: "folderbar" });
+  const input = h("input", { type: "search", placeholder: "Søg på titel, kunstner eller genre", "aria-label": "Søg", autocomplete: "off" });
+  const sortSel = h("select", { "aria-label": "Sortér efter" }, [["title", "Titel"], ["artist", "Kunstner"], ["genre", "Genre"], ["new", "Nyeste"]].map(([v, t]) => h("option", { value: v, selected: st.sort === v }, t)));
+  const genreSel = h("select", { "aria-label": "Genre" });
+  let data = null, openId = null;
+  const save = () => { LS.set("sort", st.sort); LS.set("genre", st.genre); LS.set("folder", st.folder); };
+
+  async function newFolder(name, song) {
+    try {
+      const f = await api("/folders", { method: "POST", json: { name } });
+      if (song) await api(`/songs/${song.id}/folders`, { method: "PUT", json: { folders: [...song.folders, f.id] } });
+      toast("Mappen er lavet"); await load();
+    } catch (e) { toast(e.message, true); }
+  }
+  function panelFor(s) {
+    const checks = data.folders.map((f) => {
+      const cb = h("input", { type: "checkbox", checked: s.folders.includes(f.id) });
+      cb.addEventListener("change", async () => {
+        const next = cb.checked ? [...s.folders, f.id] : s.folders.filter((x) => x !== f.id);
+        try { const r = await api(`/songs/${s.id}/folders`, { method: "PUT", json: { folders: next } }); s.folders = r.folders; await load(); } catch (e) { toast(e.message, true); cb.checked = !cb.checked; }
+      });
+      return h("label", { class: "chk" }, cb, f.name);
+    });
+    const nm = h("input", { type: "text", placeholder: "Ny mappe, fx Fødselsdag", maxlength: 40, "aria-label": "Navn på ny mappe" });
+    return h("div", { class: "folderpanel" }, h("b", { text: "Læg i mapper" }),
+      ...(checks.length ? checks : [h("p", { class: "muted", text: "Der er ingen mapper endnu. Lav den første herunder." })]),
+      h("div", { class: "row" }, nm, h("button", { onclick: () => nm.value.trim() && newFolder(nm.value.trim(), s) }, "Lav mappe og læg sangen i den")));
+  }
+  function row(s) {
+    const wrap = h("div", { class: "songrow" });
+    const names = (s.folders || []).map((id) => (data.folders.find((f) => f.id === id) || {}).name).filter(Boolean);
+    const main = h("button", { class: "item", onclick: () => (location.hash = `#/${mode}/${s.id}`) },
+      h("div", { class: "t" }, h("b", { text: s.title }), h("span", { text: [s.artist, s.genre, fmtTime(s.duration), s.key.label, names.length ? "Mappe: " + names.join(", ") : ""].filter(Boolean).join(" · ") })),
+      s.has_video ? h("span", { class: "tag" }, "Video") : null);
+    const mapBtn = h("button", { "aria-expanded": String(openId === s.id), onclick: () => { openId = openId === s.id ? null : s.id; load(); } }, "Mapper");
+    wrap.append(h("div", { style: "display:flex;align-items:center" }, main, h("div", { class: "side" }, mapBtn)));
+    if (openId === s.id) wrap.append(panelFor(s));
+    return wrap;
+  }
   async function load() {
-    const r = await api("/songs?" + new URLSearchParams(st));
-    list.replaceChildren(...(r.songs.length ? r.songs.map((s) => h("button", { class: "item", onclick: () => (location.hash = `#/${mode}/${s.id}`) },
-      h("div", { class: "t" }, h("b", { text: s.title }), h("span", { text: [s.artist, fmtTime(s.duration), s.key.label].filter(Boolean).join(" · ") })),
-      s.has_video ? h("span", { class: "tag" }, "Video") : null)) : [h("p", { class: "muted", style: "padding:20px 8px" }, r.total ? "Ingen sange matcher. Prøv et andet ord." : "Der er ingen sange endnu. Bed en voksen om at tilføje nogle.")]));
+    const q = { q: st.q, letter: st.letter, sort: st.sort, genre: st.genre, folder: st.folder };
+    const r = data = await api("/songs?" + new URLSearchParams(q));
+    if (st.folder && !r.folders.some((f) => f.id === st.folder)) { st.folder = ""; save(); return load(); }
+    const kids = [];
+    let last = null;
+    for (const s of r.songs) {
+      const g = st.sort === "artist" ? (s.artist || "Uden kunstner") : st.sort === "genre" ? (s.genre || "Uden genre") : null;
+      if (g !== null && g !== last) { kids.push(h("h3", { class: "grp", text: g })); last = g; }
+      kids.push(row(s));
+    }
+    list.replaceChildren(...(kids.length ? kids : [h("p", { class: "muted", style: "padding:20px 8px" }, r.total ? (st.folder ? "Mappen har ingen sange, der matcher. Brug knappen Mapper ved en sang for at lægge den i mappen." : "Ingen sange matcher. Prøv et andet ord.") : "Der er ingen sange endnu. Bed en voksen om at tilføje nogle.")]));
+    folderBar.replaceChildren(h("button", { class: !st.folder ? "on" : "", onclick: () => { st.folder = ""; save(); load(); } }, "Alle sange"),
+      ...r.folders.map((f) => h("button", { class: st.folder === f.id ? "on" : "", onclick: () => { st.folder = f.id; save(); load(); } }, `${f.name} (${f.count})`)),
+      h("button", { onclick: () => { const nm = h("input", { type: "text", placeholder: "Navn på mappen", maxlength: 40, "aria-label": "Navn på ny mappe" }); const ok = h("button", { class: "primary", onclick: () => nm.value.trim() && newFolder(nm.value.trim()) }, "Lav mappe"); folderTools.replaceChildren(nm, ok, h("button", { onclick: () => folderTools.replaceChildren() }, "Fortryd")); nm.focus(); } }, "Ny mappe"));
+    const cur = r.folders.find((f) => f.id === st.folder);
+    if (cur && !folderTools.querySelector("input")) {
+      folderTools.replaceChildren(h("span", { class: "muted", text: "Mappen " + cur.name + ":" }),
+        h("button", { onclick: () => { const nm = h("input", { type: "text", value: cur.name, maxlength: 40, "aria-label": "Nyt navn" }); folderTools.replaceChildren(nm, h("button", { class: "primary", onclick: async () => { try { await api("/folders/" + cur.id, { method: "PATCH", json: { name: nm.value } }); folderTools.replaceChildren(); load(); } catch (e) { toast(e.message, true); } } }, "Gem navn"), h("button", { onclick: () => load() }, "Fortryd")); nm.focus(); } }, "Omdøb"),
+        h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet mappen “${cur.name}”? Sangene bliver i studiet.`)) { try { await api("/folders/" + cur.id, { method: "DELETE" }); st.folder = ""; save(); folderTools.replaceChildren(); load(); } catch (e) { toast(e.message, true); } } } }, "Slet mappen"));
+    } else if (!cur && !folderTools.querySelector("input")) folderTools.replaceChildren();
+    genreSel.replaceChildren(h("option", { value: "" }, "Alle genrer"), ...r.genres.map((g) => h("option", { value: g.name === "-" ? "-" : g.name, selected: st.genre === g.name }, `${g.name === "-" ? "Uden genre" : g.name} (${g.count})`)));
+    genreSel.value = st.genre;
     const all = [["", "Alle"], ...r.letters.map((l) => [l, l])];
     letters.replaceChildren(...all.map(([v, t]) => h("button", { class: st.letter === v ? "on" : "", onclick: () => { st.letter = v; load(); } }, t)));
-    count.textContent = r.songs.length + " af " + r.total + " sange";
+    count.textContent = r.songs.length + " af " + r.total + " sange" + (st.sort === "artist" ? ". Bogstaverne er kunstnerens første bogstav." : "");
   }
+  sortSel.addEventListener("change", () => { st.sort = sortSel.value; st.letter = ""; save(); load(); });
+  genreSel.addEventListener("change", () => { st.genre = genreSel.value; save(); load(); });
   let tm; input.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { st.q = input.value; load(); }, 200); });
   setPage(back("#/home"), h("p", { class: "eyebrow" }, mode === "record" ? "Optag en sang" : "Syng med"), h("h1", { text: "Vælg en sang" }),
-    h("div", { class: "search" }, input), letters, count, list);
+    h("div", { class: "search" }, input), folderBar, folderTools,
+    h("div", { class: "filters" }, h("div", {}, h("label", {}, "Sortér efter"), sortSel), h("div", {}, h("label", {}, "Genre"), genreSel)),
+    letters, count, list);
   await load(); input.focus();
 });
+
+/* ---------- fuld skærm ---------- */
+(function () {
+  const b = document.getElementById("fs");
+  if (!b || !document.fullscreenEnabled) return;
+  b.hidden = false;
+  const sync = () => { b.textContent = document.fullscreenElement ? "Luk fuld skærm" : "Fuld skærm"; };
+  b.addEventListener("click", async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (e) { toast("Browseren tillod ikke fuld skærm", true); } });
+  document.addEventListener("fullscreenchange", sync); sync();
+})();
 
 /* ---------- indstillinger til mikrofon (på denne computer) ---------- */
 const mic = {
@@ -560,15 +631,16 @@ async function adminSongs(body) {
   function songEditor(s) {
     const t = h("input", { type: "text", value: s.title, "aria-label": "Titel" }), a = h("input", { type: "text", value: s.artist, "aria-label": "Kunstner" });
     const tonic = h("select", { "aria-label": "Grundtone" }, S.cfg.note_names.map((n, i) => h("option", { value: i, selected: s.key.tonic === i }, n)));
+    const genre = h("select", { "aria-label": "Genre" }, [h("option", { value: "" }, "Uden genre"), ...S.cfg.genres.map((g) => h("option", { value: g, selected: s.genre === g }, g))]);
     const mode = h("select", { "aria-label": "Dur eller mol" }, [["major", "dur"], ["minor", "mol"], ["chromatic", "alle toner"]].map(([v, l]) => h("option", { value: v, selected: s.key.mode === v }, l)));
     const act = async (fn, okMsg) => { try { await fn(); toast(okMsg); load(); } catch (e) { toast(e.message, true); } };
-    return h("details", {}, h("summary", {}, `${s.artist ? s.artist + " – " : ""}${s.title}  (${fmtTime(s.duration)}, ${s.key.label}${s.demo ? ", øvesang" : ""})`),
+    return h("details", {}, h("summary", {}, `${s.artist ? s.artist + " – " : ""}${s.title}  (${s.genre ? s.genre + ", " : ""}${fmtTime(s.duration)}, ${s.key.label}${s.demo ? ", øvesang" : ""})`),
       h("div", { class: "stack", style: "padding-top:14px" },
-        h("div", { class: "field" }, h("label", {}, "Titel"), t), h("div", { class: "field" }, h("label", {}, "Kunstner"), a),
+        h("div", { class: "field" }, h("label", {}, "Titel"), t), h("div", { class: "field" }, h("label", {}, "Kunstner"), a), h("div", { class: "field" }, h("label", {}, "Genre (pop, rock, metal, klassisk med mere)"), genre),
         h("div", { class: "row" }, h("div", {}, h("label", {}, "Toneart"), tonic), h("div", {}, h("label", {}, "Dur / mol"), mode)),
         h("p", { class: "muted", text: `Fil: ${s.file} · ${fmtSize(s.size)} · bruges af ${s.uses} optagelser` }),
         h("div", { class: "row" },
-          h("button", { class: "primary", onclick: () => act(() => api("/admin/songs/" + s.id, { method: "PATCH", json: { title: t.value, artist: a.value, tonic: +tonic.value, mode: mode.value } }), "Gemt. Filen er omdøbt.") }, "Gem"),
+          h("button", { class: "primary", onclick: () => act(() => api("/admin/songs/" + s.id, { method: "PATCH", json: { title: t.value, artist: a.value, genre: genre.value, tonic: +tonic.value, mode: mode.value } }), "Gemt. Filen er omdøbt.") }, "Gem"),
           h("button", { onclick: () => act(() => api(`/admin/songs/${s.id}/detect-key`, { method: "POST" }), "Toneart gættet igen") }, "Gæt toneart igen"),
           h("a", { class: "btn", href: `/#/sing/${s.id}` }, "Prøv sangen"),
           h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet “${s.title}” fra studiet? Originalfilen andre steder røres ikke.`)) act(() => api("/admin/songs/" + s.id, { method: "DELETE" }), "Sangen er slettet"); } }, "Slet"))));

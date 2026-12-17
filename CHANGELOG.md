@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.1.8 – 17. december 2026
+- Rettet: tallet fra nedtællingen (1) blev stående over videoen under optagelse. Elementer med `hidden` blev vist, fordi stilen satte `display`. Nu skjules de altid.
+
 ## 0.1.7 – 17. december 2026
 - Valgfri MeTube-tjeneste i stacken (`COMPOSE_PROFILES=metube`), der deler importmappe med studiet.
 - Automatisk import af nye sange hvert 5. minut; halvt hentede filer (`.f137.mp4`, `.part`) og filer under 90 sekunder gamle springes over.

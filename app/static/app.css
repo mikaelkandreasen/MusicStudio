@@ -5,6 +5,7 @@
 @font-face{font-family:"SAEM Normal";src:url(/fonts/SAEM-Normal-BoldItalic.woff2) format("woff2");font-weight:700;font-style:italic;font-display:swap}
 @font-face{font-family:"SAEM Hand";src:url(/fonts/SAEM-Hand.woff2) format("woff2");font-display:swap}
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html{font-size:18px}
 body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);line-height:1.6;min-height:100vh}
 h1,h2,h3{font-family:var(--font-display);font-weight:400;color:var(--ink);line-height:1.15;letter-spacing:-.01em;margin:0 0 .5em}

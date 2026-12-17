@@ -218,3 +218,36 @@ def test_all_presets_and_music_render(admin, cfg):
         assert abs(len(data) / sr - song["duration"]) < 1.0, (mid, len(data) / sr)
     assert admin.post(f"/api/projects/{pid}/render", json={"preset": "pop", "music": "findes-ikke"}, headers=H2).status_code == 400
     assert admin.get(f"/api/projects/{pid}", headers=H2).json()["music"] == "op"
+
+
+def test_original_vocal_reduced(admin, cfg, tmp_path):
+    """Musikvideo med sangstemme: 'daempet' fjerner midten (stemmen), beholder siderne og kan mixes. Mono afvises."""
+    import numpy as np, soundfile as sf, io
+    sr = 44100
+    tt = np.arange(sr * 6) / sr
+    centre = 0.4 * np.sin(2 * np.pi * 440 * tt)
+    side = 0.3 * np.sin(2 * np.pi * 1200 * tt)
+    st = np.stack([centre + side, centre - side], axis=1).astype("float32")
+    f = tmp_path / "Band - Sang.wav"; sf.write(str(f), st, sr)
+    song = admin.post("/api/admin/songs", files={"file": ("Band - Sang.wav", f.read_bytes(), "audio/wav")}, headers=H).json()
+    mono = tmp_path / "Mono - Sang.wav"; sf.write(str(mono), np.stack([centre, centre], axis=1).astype("float32"), sr)
+    msong = admin.post("/api/admin/songs", files={"file": ("Mono - Sang.wav", mono.read_bytes(), "audio/wav")}, headers=H).json()
+    r = admin.get(f"/api/songs/{song['id']}/audio?vocal=off")
+    assert r.status_code == 200
+    y, _ = sf.read(io.BytesIO(r.content))
+    def band(x, hz):
+        sp = np.abs(np.fft.rfft(x)); fr = np.fft.rfftfreq(len(x), 1 / sr)
+        return sp[np.argmin(np.abs(fr - hz))]
+    mid = y.mean(axis=1); sd = (y[:, 0] - y[:, 1]) / 2
+    assert band(mid, 440) < 0.05 * band(centre, 440), "midten (sangstemmen) burde være dæmpet"
+    assert band(sd, 1200) > 0.5 * band(side, 1200), "siderne (musikken) burde være bevaret"
+    assert admin.get(f"/api/songs/{msong['id']}/audio?vocal=off").status_code == 400
+    p = admin.post("/api/admin/profiles", json={"name": "Orig"}).json()
+    H2 = {**H, "X-Profile": p["id"]}
+    pr = admin.post("/api/projects", json={"song_id": song["id"], "original": "daempet"}, headers=H2).json()
+    assert pr["original"] == "daempet"
+    from synth import voice
+    buf = io.BytesIO(); sf.write(buf, voice([60, 62, 64], 0.7, 48000), 48000, format="WAV", subtype="PCM_16"); buf.seek(0)
+    assert admin.post(f"/api/projects/{pr['id']}/takes", files={"file": ("t.wav", buf)}, data={"pre_roll_ms": "0", "latency_ms": "0"}, headers=H2).status_code == 200
+    j = wait_job(admin, admin.post(f"/api/projects/{pr['id']}/render", json={"preset": "none", "music": "stor_sal"}, headers=H2).json())
+    assert j["status"] == "done", j

@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.2.0 – 17. december 2026
+- Musikvideoer med sangstemme kan synges med: videoen vises, mens man synger.
+- Nyt valg på optagesiden: Med original (man hører sangeren) eller Kun musik (sangstemmen dæmpes). Valget følger sangen ind i den færdige mix.
+- Kun musik fjerner det, der ligger i midten af stereobilledet, og beholder bassen. Det virker bedst på pop og rock i stereo, og efterlader rester af stemmen på nogle sange. Mono-filer afvises. Lydfiler, der allerede er uden stemme, skal bruge Med original.
+
 ## 0.1.9 – 17. december 2026
 - 10 nye stemmer: Kirkekor, Bjergtop, Dyb monster, Egern, Gammel telefon, Gammel radio, Stadion, Drømmende, Tre stemmer (harmoni) og Opera.
 - 10 valg til musikken: Som den er, Stor sal, Ekstra bas, Under vand, Lille radio, Lo-fi, Bred lyd, Stemmen i front (musikken dukker), Toneart ned og Toneart op (Auto-Tune følger med).

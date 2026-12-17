@@ -50,3 +50,6 @@ Kræver ffmpeg. Test: `pytest tests`. Mikrofon virker kun på `localhost` eller 
 
 ## Sikkerhed kort
 Admin-login med scrypt-hash, begrænsning af loginforsøg, signeret cookie (HttpOnly, Secure, SameSite), header- og oprindelseskontrol på alle ændringer, CSP, `noindex`. Børneprofiler har ingen kode. Auditlog uden persondata (kun profil-id'er). Ingen sletning sker uden bekræftelse, og sange, der bruges af optagelser, kan ikke slettes.
+
+## Musikvideoer med sangstemme
+Læg en musikvideo ind som en hvilken som helst sang. På optagesiden vælger man Med original (man hører sangeren og synger med) eller Kun musik (sangstemmen dæmpes automatisk). Lydfiler, der allerede er uden stemme (fx fra karaoke-mappen), bruges med Med original.

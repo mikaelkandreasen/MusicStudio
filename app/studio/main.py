@@ -47,6 +47,7 @@ class SongPatch(BaseModel):
 
 class ProjectIn(BaseModel):
     song_id: str
+    original: str = "med"
 
 
 class ProjectPatch(BaseModel):
@@ -181,7 +182,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return {
             "id": pr["id"], "owner": pr["owner"], "owner_name": owner["name"] if owner else "Ukendt", "owner_color": owner["color"] if owner else "muted",
             "song_id": pr["song_id"], "song_title": s["title"] if s else "Sang er slettet", "song_artist": s.get("artist", "") if s else "",
-            "has_video": s.get("has_video", False) if s else False,
+            "has_video": s.get("has_video", False) if s else False, "original": pr.get("original", "med"),
             "title": pr.get("title") or (s["title"] if s else "Sang"), "created": pr["created"], "updated": pr["updated"], "saved": pr.get("saved", False),
             "preset": pr.get("preset"), "music": pr.get("music", "original"), "overrides": pr.get("overrides", {}), "backing_gain": pr.get("backing_gain", 0.8), "vocal_gain": pr.get("vocal_gain", 1.0),
             "takes": [{k: t[k] for k in ("id", "track", "label", "created", "duration", "kept", "mic")} for t in pr.get("takes", [])],
@@ -228,10 +229,23 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         mt = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         return FileResponse(p, media_type=mt, content_disposition_type="inline")
 
+    def novocal_path(sid: str) -> Path:
+        d = store.song_dir(sid)
+        p = d / "backing_novocal.wav"
+        if not p.exists():
+            tmp = d / "backing_novocal.tmp.wav"
+            if not audio.vocal_reduce(d / "backing.wav", tmp):
+                tmp.unlink(missing_ok=True)
+                raise HTTPException(400, "Sangen er mono, så sangstemmen kan ikke dæmpes")
+            tmp.replace(p)
+        return p
+
     @app.get("/api/songs/{sid}/audio")
-    def song_audio(sid: str):
+    def song_audio(sid: str, vocal: str = "on"):
         if sid not in store.songs:
             raise HTTPException(404, "Sangen findes ikke")
+        if vocal == "off":
+            return FileResponse(novocal_path(sid), media_type="audio/wav", content_disposition_type="inline")
         return FileResponse(store.song_dir(sid) / "backing.wav", media_type="audio/wav", content_disposition_type="inline")
 
     @app.get("/api/jobs/{jid}")
@@ -480,7 +494,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             raise HTTPException(404, "Sangen findes ikke")
         pr = {
             "id": new_id(), "owner": p["id"], "song_id": s["id"], "title": s["title"], "created": now(), "updated": now(), "saved": False,
-            "preset": presets.DEFAULT_PRESET, "overrides": {}, "backing_gain": 0.8, "vocal_gain": 1.0, "takes": [], "render": None,
+            "original": "daempet" if body.original == "daempet" else "med", "preset": presets.DEFAULT_PRESET, "overrides": {}, "backing_gain": 0.8, "vocal_gain": 1.0, "takes": [], "render": None,
         }
         store.save_project(pr)
         return project_view(pr)
@@ -644,9 +658,10 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
                 for old in olds[8:]:
                     old.unlink(missing_ok=True)
                 vocals.append((dst, vg))
-            backing = store.song_dir(song["id"]) / "backing.wav" if song else None
+            quiet = pr.get("original") == "daempet"
+            backing = (novocal_path(song["id"]) if quiet else store.song_dir(song["id"]) / "backing.wav") if song else None
             mix = rd / "mix.wav"
-            render.render_mix(backing, vocals, mix, bg, progress=progress, music=body.music, music_cache=rd / f"music_{body.music}.wav")
+            render.render_mix(backing, vocals, mix, bg, progress=progress, music=body.music, music_cache=rd / f"music_{body.music}{'_q' if quiet else ''}.wav")
             (rd / "mix.mp3").unlink(missing_ok=True)
             with store.lock:
                 cur = store.projects.get(pid)

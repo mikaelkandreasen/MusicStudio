@@ -224,10 +224,17 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
   const startBtn = h("button", { class: "primary big" }, "Start optagelse");
   const stopBtn = h("button", { class: "big", hidden: true }, "Stop");
   const hints = h("div", { class: "stack" });
+  let quiet = false;
+  const track = new Audio(); track.preload = "auto";
+  const optWith = h("button", { class: "on" }, h("b", { text: "Med original" }), h("span", { text: "Du hører sangeren og synger med" }));
+  const optQuiet = h("button", {}, h("b", { text: "Kun musik" }), h("span", { text: "Sangstemmen dæmpes. Passer ikke til lydfiler, der allerede er uden stemme" }));
+  const pickOrig = (q) => { quiet = q; optWith.className = q ? "" : "on"; optQuiet.className = q ? "on" : ""; };
+  optWith.onclick = () => pickOrig(false); optQuiet.onclick = () => pickOrig(true);
+  const origBox = h("div", {}, h("h3", { text: "Originalens sangstemme" }), h("div", { class: "fx" }, optWith, optQuiet));
   hints.append(h("div", { class: "hint" }, "Brug høretelefoner. Ellers hører mikrofonen sangen fra højttaleren, og stemmen bliver rodet."));
   const dev = mic.id ? "" : "Mikrofon: computerens standard. En voksen kan vælge en anden under Voksen, Mikrofon.";
   if (dev) hints.append(h("p", { class: "muted", text: dev }));
-  onLeave(() => { try { video.pause(); } catch (e) {} if (cap) cap.abort(); if (cap2) cap2.abort(); });
+  onLeave(() => { try { video.pause(); track.pause(); } catch (e) {} if (cap) cap.abort(); if (cap2) cap2.abort(); });
 
   async function begin() {
     startBtn.disabled = true;
@@ -237,30 +244,34 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
       cap = new Capture(mic.id); await cap.open();
       cap.onlevel = (l) => { meterBar.style.width = Math.min(100, l * 130) + "%"; meterBar.className = l > 0.95 ? "hot" : ""; };
       if (mic.duet) { cap2 = new Capture(mic.id2); await cap2.open(); }
-      video.currentTime = 0;
+      if (quiet) {
+        track.src = `/api/songs/${sid}/audio?vocal=off`;
+        await new Promise((res, rej) => { track.oncanplaythrough = res; track.onerror = () => rej(new Error("Sangstemmen kan ikke dæmpes på den her sang. Vælg Med original.")); track.load(); });
+      }
+      video.muted = quiet; video.currentTime = 0; track.currentTime = 0;
       for (let i = 3; i >= 1; i--) { overlay.hidden = false; overlay.textContent = i; status.textContent = "Gør dig klar"; await new Promise((r) => setTimeout(r, 1000)); }
       overlay.hidden = true;
       const t0 = performance.now();
       const [m1, m2] = await Promise.all([cap.mark().then((a) => a), cap2 ? cap2.mark() : null]);
-      await video.play();
+      await Promise.all([video.play(), quiet ? track.play() : null]);
       const pre1 = (m1 / cap.sampleRate) * 1000, pre2 = m2 != null ? (m2 / cap2.sampleRate) * 1000 : 0;
       recording = true; startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Du synger nu";
       cap.pre = pre1; if (cap2) cap2.pre = pre2;
-      await new Promise((res) => { video.onended = res; stopBtn.onclick = res; });
+      await new Promise((res) => { video.onended = res; track.onended = res; stopBtn.onclick = res; });
       await finish();
     } catch (e) {
       if (cap) cap.abort(); if (cap2) cap2.abort(); cap = cap2 = null;
-      startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true; overlay.hidden = true; video.pause();
+      startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true; overlay.hidden = true; video.pause(); track.pause();
       status.textContent = e.name === "NotAllowedError" ? "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad." : e.name === "NotFoundError" ? "Der er ingen mikrofon. Tjek at den sidder i." : e.message;
       status.className = "lead hint warn";
     }
   }
   async function finish() {
-    video.pause(); recording = false; stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer optagelsen";
+    video.pause(); track.pause(); recording = false; stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer optagelsen";
     const caps = [cap, cap2].filter(Boolean);
     const data = await Promise.all(caps.map((c) => c.stop()));
     const adjust = mic.adjust;
-    if (!project) project = await api("/projects", { method: "POST", json: { song_id: sid } });
+    if (!project) project = await api("/projects", { method: "POST", json: { song_id: sid, original: quiet ? "daempet" : "med" } });
     let kept = 0;
     for (let i = 0; i < caps.length; i++) {
       const c = caps[i];
@@ -278,7 +289,7 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
   }
   startBtn.addEventListener("click", begin);
   setPage(back("#/songs/record", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Optag en sang"), h("h1", { text: song.title }),
-    h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn), hints);
+    h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn), origBox, hints);
   if (!song.has_video) video.style.display = "none";
 });
 

@@ -101,3 +101,8 @@ html[data-calm] *,html[data-calm] *::before,html[data-calm] *::after{animation-d
 [data-age] .favbtn,[data-age] .letters button{min-width:var(--tap)}
 [data-age] input[type=range]{height:var(--tap)}
 [data-age=kids] .backlink{display:none}
+
+/* Fuld skærm er bevidst lille i alle stile */
+[data-age] .fsbtn{width:40px;height:40px;min-height:0;padding:0;border-radius:var(--radius-sm)}
+[data-age] .fsbtn svg{width:20px;height:20px}
+[data-age] .top-right{margin-right:56px}

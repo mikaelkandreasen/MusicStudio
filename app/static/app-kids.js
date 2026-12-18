@@ -18,7 +18,7 @@ function applyStyleUi() {
   /* voksenområdet har altid det almindelige udseende */
   if (S.profile && !admin) window.studioStyle.use(styleOf()); else if (admin) document.documentElement.removeAttribute("data-age"); else window.studioStyle.clear();
   const leg = isLeg() && !admin, on = !!S.profile;
-  document.querySelectorAll("[data-palette-toggle],[data-theme-toggle],#fs").forEach((b) => { if (leg) b.hidden = true; else if (b.id !== "fs") b.hidden = false; });
+  document.querySelectorAll("[data-palette-toggle],[data-theme-toggle]").forEach((b) => { b.hidden = leg; });
   const sb = document.getElementById("stylebtn"); if (sb) sb.hidden = !on;
   const al = document.getElementById("adminlink");
   if (al) al.textContent = leg ? "Voksen? Se indstillinger" : (S.admin ? "Admin (logget ind)" : "Admin");

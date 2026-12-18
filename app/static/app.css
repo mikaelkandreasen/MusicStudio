@@ -187,3 +187,9 @@ dialog.pin{text-align:center;max-width:340px}
 .albumcard{padding:18px 8px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
 .albumcard audio{height:56px}
 .chk{display:flex;align-items:center;gap:10px}
+
+/* Fuld skærm: lille knap yderst til højre i toppen, synlig for alle profiler */
+.top{position:relative;padding-right:max(64px,calc(env(safe-area-inset-right) + 56px))}
+.fsbtn{position:absolute;top:12px;right:max(14px,env(safe-area-inset-right));width:36px;height:36px;min-height:0!important;min-width:0!important;padding:0!important;display:inline-flex;align-items:center;justify-content:center}
+.fsbtn[hidden]{display:none}
+.top-right{margin-right:48px}

@@ -1,5 +1,8 @@
 # Ændringslog
 
+## 0.10.1 – 18. december 2026
+- Fuld skærm er nu en lille ikonknap (cirka en tredjedel af de andre knapper) yderst til højre i toppen, og den er synlig for alle profiler og stile, også før en profil er valgt. Den har tekst til skærmlæsere og som tooltip.
+
 ## 0.10.0 – 18. december 2026
 Udseende efter saem-design-kids: Leg, Studio og Pro. Afprøvet med automatiske tests og i Chrome (alle tre stile, Ro, admin); Docker og lyd kan jeg ikke køre eller lytte til her.
 

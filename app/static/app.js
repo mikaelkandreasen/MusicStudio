@@ -286,7 +286,7 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
   const b = document.getElementById("fs");
   if (!b || !document.fullscreenEnabled) return;
   b.hidden = false;
-  const sync = () => { b.textContent = document.fullscreenElement ? "Luk fuld skærm" : "Fuld skærm"; };
+  const sync = () => { const t = document.fullscreenElement ? "Luk fuld skærm" : "Fuld skærm"; b.setAttribute("aria-label", t); b.title = t; };
   b.addEventListener("click", async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch (e) { toast("Browseren tillod ikke fuld skærm", true); } });
   document.addEventListener("fullscreenchange", sync); sync();
 })();

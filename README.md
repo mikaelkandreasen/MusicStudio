@@ -62,6 +62,9 @@ Musik og videoer i studiet er til privat brug i hjemmet. Den, der lægger dem in
 ## Profiltyper
 Studie (alt), Let (kun Syng, Lav et beat og Mine sange, med store ikoner og få valg) og Kun karaoke. Sættes under Admin, Profiler.
 
+## Udseende: Leg, Studio og Pro
+Udseendet følger saem-design-kids og er en præference pr. profil, adskilt fra profiltypen. Standard: Let giver Leg, Kun karaoke giver Studio, Studie giver Klassisk. Admin vælger under Profiler, og barnet kan selv skifte under Udseende i toppen. Stil ændrer aldrig, hvad profilen må. Knappen Ro slår bevægelse fra. Ingen tredjepartsskrifter, ingen sporing.
+
 ## Test og kvalitet
 `pytest tests` kører API-tests, en rettighedsmatrix (ingen, barn A, barn B, karaoke, admin) og lydmålinger for alle beat-stilarter og instrumenter. Lydmålinger erstatter ikke at lytte: brug Admin, Lydtest efter hver ny version.
 

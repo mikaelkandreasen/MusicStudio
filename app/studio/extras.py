@@ -28,6 +28,13 @@ BACKLOG_SEED = [
     ("Krypteret backup uden for huset", "Backup med kryptering til en ekstern lagerplads. Fravalgt for nu; rclone-opsætningen findes allerede som valgfri fjernkopi."),
     ("Fuld adgangskode-login for børn", "Fravalgt: valgfri PIN pr. profil dækker behovet."),
     ("Fastlåst version af Caddy og MeTube", "Fravalgt: kan tages op, hvis en opdatering ødelægger noget."),
+    ("Tidsgrænse pr. dag pr. profil", "Fra gennemgangen mod saem-design-kids: en voksen kan sætte en daglig grænse, og når den nås, afsluttes venligt uden straf."),
+    ("Fast øvre lydstyrke for høretelefoner", "Fra saem-design-kids: grænse for lydstyrke sat af en voksen, især for Leg."),
+    ("Læs op ved længere tekster", "Fra saem-design-kids: knappen Læs op for tekster på over to sætninger i stilen Leg."),
+    ("Login-historik og Log alle enheder ud", "Fra saem-admin: oversigt over admin-logins og en knap, der afviser alle profil-cookies."),
+    ("Tofaktor til admin", "Fra saem-admin. Fravalgt for nu, fordi studiet kun er på hjemmenetværket; tag det op, hvis det åbnes mod internettet."),
+    ("Eksportér egne data (stilen Pro)", "Fra saem-design-kids: en profil kan hente alt, den ejer, som en zip."),
+    ("Gammel 'prompt' ved omdøbning", "Skift den indbyggede browserdialog ud med en dialog i SAEM-design."),
 ]
 
 KPI_DAYS = 30
@@ -301,8 +308,10 @@ def register(app, c) -> None:
         return FileResponse(p, media_type="audio/wav", content_disposition_type="inline")
 
     # ---------- admin: backlog ----------
-    if "backlog" not in store.db:
-        store.db["backlog"] = [{"id": new_id(), "title": t, "note": n, "done": False, "created": now(), "source": "review v0.9"} for t, n in BACKLOG_SEED]
+    have = {x["title"] for x in store.db.get("backlog", [])}
+    fresh = [(t, n) for t, n in BACKLOG_SEED if t not in have]
+    if fresh:  # nye standardpunkter lægges til ved opdatering; ændrede eller slettede punkter røres ikke
+        store.db.setdefault("backlog", []).extend({"id": new_id(), "title": t, "note": n, "done": False, "created": now(), "source": f"gennemgang {config.VERSION}"} for t, n in fresh)
         store.save_db()
 
     @app.get("/api/admin/backlog")

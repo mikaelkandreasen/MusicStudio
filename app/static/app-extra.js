@@ -19,7 +19,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function profileButton(p) {
   const tags = [];
   if (p.kind === "karaoke") tags.push("Karaoke");
-  if (p.kind === "let") tags.push("Let");
   if (p.locked) tags.push("PIN");
   return h("button", { class: "profile", onclick: () => pickProfile(p) }, dot(p.color), p.name, tags.length ? h("span", { class: "tag", style: "margin-left:auto" }, tags.join(" · ")) : null);
 }
@@ -61,7 +60,10 @@ async function homeExtras(box) {
     const [my, ps, all] = await Promise.all([api("/my/songs"), api("/projects"), api("/songs")]);
     const byId = Object.fromEntries(all.songs.map((s) => [s.id, s]));
     const gifts = ps.projects.filter((p) => p.gift && p.gift.to === S.profile.id && p.status === "ready");
-    if (gifts.length) box.append(h("h2", { text: "Sanggaver til dig" }), h("div", { class: "list" }, gifts.map(giftRow)));
+    if (gifts.length) box.append(h("h2", { text: "Sanggaver til dig" }), h("div", { class: "list" }, (isLeg() ? gifts.slice(0, 1) : gifts).map(giftRow)));
+    if (isLeg()) return;
+    const mineCount = ps.projects.filter((p) => (p.owner === S.profile.id || p.owner_id === S.profile.id) && p.status !== "draft").length;
+    const goal = goalNode(mineCount); if (goal) box.append(goal);
     const sec = (title, ids) => { const rows = ids.map((i) => byId[i]).filter(Boolean).slice(0, 6); if (rows.length) box.append(h("h2", { text: title }), h("div", { class: "list" }, rows.map((s) => songMini(s, kind)))); };
     sec("Dine favoritter", my.favs);
     sec("Senest brugt", my.recent.filter((i) => !my.favs.includes(i)));
@@ -234,7 +236,17 @@ async function adminProfiles(body) {
   const name = h("input", { type: "text", maxlength: "24", placeholder: "Navn", "aria-label": "Navn" });
   const color = h("select", { "aria-label": "Farve" }, S.cfg.colors.map((c) => h("option", { value: c }, c)));
   const kindSel = (cur) => h("select", { "aria-label": "Profiltype" }, [["studio", "Studie (alt)"], ["let", "Let (få valg)"], ["karaoke", "Kun karaoke"]].map(([v, t]) => h("option", { value: v, selected: cur === v }, t)));
+  const styleSel = (cur) => h("select", { "aria-label": "Udseende" }, [["", "Klassisk"], ["leg", "Leg"], ["studio", "Studio"], ["pro", "Pro"]].map(([v, t]) => h("option", { value: v, selected: v === cur }, "Udseende: " + t)));
   const newKind = kindSel("studio");
+  const newStyle = styleSel("");
+  const DEFAULT_STYLE = { let: "leg", karaoke: "studio", studio: "" };
+  const syncStyle = () => { newStyle.value = DEFAULT_STYLE[newKind.value] || ""; };
+  newKind.addEventListener("change", syncStyle); syncStyle();
+  function renameDialog(p) {
+    const inp = h("input", { type: "text", maxlength: "24", value: p.name, "aria-label": "Nyt navn" });
+    const d = h("dialog", {}, h("h2", { text: "Omdøb profil" }), inp, h("div", { class: "row end", style: "margin-top:16px" }, h("button", { onclick: () => d.close() }, "Annullér"), h("button", { class: "primary", onclick: () => { const n = inp.value.trim(); d.close(); if (n) patch({ ...p, name: n }, {}); } }, "Gem")));
+    d.addEventListener("close", () => d.remove()); document.body.append(d); d.showModal(); inp.focus();
+  }
   const newPin = h("input", { type: "password", inputmode: "numeric", maxlength: 6, placeholder: "PIN (valgfri)", "aria-label": "PIN, 4 til 6 cifre", autocomplete: "off" });
   const list = h("div", { class: "list" });
   async function reload() { await loadConfig(); draw(); }
@@ -258,14 +270,15 @@ async function adminProfiles(body) {
     list.replaceChildren(...S.cfg.profiles.map((p) => h("div", { class: "item", style: "flex-wrap:wrap" }, dot(p.color), h("div", { class: "t" }, h("b", { text: p.name })),
       p.locked ? h("span", { class: "tag" }, "PIN") : null,
       Object.assign(kindSel(p.kind), { onchange: (ev) => patch(p, { kind: ev.target.value }) }),
+      Object.assign(styleSel(p.style), { onchange: (ev) => patch(p, { style: ev.target.value }) }),
       h("button", { onclick: () => pinDialog(p) }, p.locked ? "Skift PIN" : "Sæt PIN"),
-      h("button", { onclick: () => { const n = prompt("Nyt navn", p.name); if (n) patch({ ...p, name: n }, {}); } }, "Omdøb"),
+      h("button", { onclick: () => renameDialog(p) }, "Omdøb"),
       h("button", { class: "danger", onclick: () => remove(p) }, "Slet"))));
     if (!S.cfg.profiles.length) list.append(h("p", { class: "muted", style: "padding:16px 8px" }, "Ingen profiler endnu."));
   }
-  body.replaceChildren(h("div", { class: "row" }, h("div", { style: "flex:1;min-width:180px" }, name), h("div", {}, color), h("div", {}, newKind), h("div", {}, newPin),
-    h("button", { class: "primary", onclick: async () => { if (!name.value.trim()) return; try { await api("/admin/profiles", { method: "POST", json: { name: name.value, color: color.value, kind: newKind.value, pin: newPin.value || undefined } }); name.value = newPin.value = ""; reload(); } catch (e) { toast(friendly(e), true); } } }, "Opret profil")),
-    h("p", { class: "muted" }, "Studie viser alt. Let viser kun Syng, Lav et beat og Mine sange, med få valg. Kun karaoke viser sangvalget og Syng med. En PIN gør, at profilen ikke kan bruges uden koden. Alle profiler kan lytte til alle sange, men kun ejeren og en admin kan ændre eller slette."), list);
+  body.replaceChildren(h("div", { class: "row" }, h("div", { style: "flex:1;min-width:180px" }, name), h("div", {}, color), h("div", {}, newKind), h("div", {}, newStyle), h("div", {}, newPin),
+    h("button", { class: "primary", onclick: async () => { if (!name.value.trim()) return; try { await api("/admin/profiles", { method: "POST", json: { name: name.value, color: color.value, kind: newKind.value, style: newStyle.value, pin: newPin.value || undefined } }); name.value = newPin.value = ""; reload(); } catch (e) { toast(friendly(e), true); } } }, "Opret profil")),
+    h("p", { class: "muted" }, "Udseendet (Leg, Studio, Pro eller Klassisk) er en præference, som barnet selv kan skifte. Det ændrer ikke, hvad profilen må. Studie viser alt. Let viser kun Syng, Lav et beat og Mine sange, med få valg. Kun karaoke viser sangvalget og Syng med. En PIN gør, at profilen ikke kan bruges uden koden. Alle profiler kan lytte til alle sange, men kun ejeren og en admin kan ændre eller slette."), list);
   draw();
 }
 

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from . import audio, auth, beats, config, csvmeta, extras, keydetect, music, presets, render, songs
 from .jobs import Jobs
-from .store import PROFILE_COLORS, Store, new_id, now, safe_filename
+from .store import DEFAULT_STYLE, PROFILE_COLORS, STYLES, Store, new_id, now, safe_filename
 
 START = time.time()
 
@@ -39,6 +39,11 @@ class ProfileIn(BaseModel):
     karaoke: Optional[bool] = None
     kind: Optional[str] = None
     pin: Optional[str] = None
+    style: Optional[str] = None
+
+
+class StyleIn(BaseModel):
+    style: str
 
 
 class PinIn(BaseModel):
@@ -167,6 +172,12 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             return hp
         return cp
 
+    def c_me(request: Request) -> dict:
+        p = me_profile(request)
+        if not p:
+            raise HTTPException(401, "Vælg en profil først")
+        return p
+
     def need_profile(request: Request) -> Optional[dict]:
         """Læsning af optagelser, mix og eksport kræver en valgt profil eller admin."""
         if admin_user(request):
@@ -178,7 +189,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
 
     def profile_public(p: dict) -> dict:
         kind = p.get("kind") or ("karaoke" if p.get("karaoke") else "studio")
-        return {"id": p["id"], "name": p["name"], "color": p["color"], "kind": kind, "karaoke": kind == "karaoke", "locked": bool(p.get("pin"))}
+        style = p["style"] if "style" in p else DEFAULT_STYLE.get(kind, "")
+        return {"id": p["id"], "name": p["name"], "color": p["color"], "kind": kind, "karaoke": kind == "karaoke", "locked": bool(p.get("pin")), "style": style}
 
     def actor(request: Request) -> str:
         if admin_user(request):
@@ -432,6 +444,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     def _kind_of(body: ProfileIn):
         if body.kind is not None and body.kind not in ("studio", "let", "karaoke"):
             raise HTTPException(400, "Ukendt profiltype")
+        if body.style is not None and body.style not in STYLES:
+            raise HTTPException(400, "Ukendt stil")
         if body.pin:
             prob = auth.pin_problem(body.pin)
             if prob:
@@ -445,8 +459,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             raise HTTPException(400, "Der kan højst være 12 profiler")
         kind = _kind_of(body) or ("karaoke" if body.karaoke else "studio")
         p = store.add_profile(body.name, body.color or "", kind)
-        if body.pin:
-            store.update_profile(p["id"], pin=body.pin)
+        if body.pin or body.style is not None:
+            store.update_profile(p["id"], pin=body.pin or None, style=body.style)
         store.audit("admin", "profil oprettet", p["id"], ip_of(request))
         return profile_public(store.get_profile(p["id"]))
 
@@ -454,7 +468,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     def edit_profile(pid: str, body: ProfileIn, request: Request):
         need_admin(request)
         kind = _kind_of(body)
-        p = store.update_profile(pid, name=body.name, color=body.color, karaoke=body.karaoke, kind=kind, pin=body.pin)
+        p = store.update_profile(pid, name=body.name, color=body.color, karaoke=body.karaoke, kind=kind, pin=body.pin, style=body.style)
         if not p:
             raise HTTPException(404, "Profilen findes ikke")
         store.audit("admin", "profil ændret" + (" (PIN ændret)" if body.pin is not None else ""), pid, ip_of(request))
@@ -497,6 +511,15 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             pin_limit.clear(key)
         set_profile_cookie(response, pid)
         return profile_public(p)
+
+    @app.post("/api/my/style")
+    def my_style(body: StyleIn, request: Request):
+        """Udseendet er en præference. Det ændrer hverken rettigheder eller indhold."""
+        p = c_me(request)
+        if body.style not in STYLES:
+            raise HTTPException(400, "Ukendt stil")
+        store.update_profile(p["id"], style=body.style)
+        return profile_public(store.get_profile(p["id"]))
 
     @app.post("/api/profiles/leave")
     def leave_profile(response: Response):

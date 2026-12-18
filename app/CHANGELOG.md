@@ -1,5 +1,24 @@
 # Ændringslog
 
+## 0.10.0 – 18. december 2026
+Udseende efter saem-design-kids: Leg, Studio og Pro. Afprøvet med automatiske tests og i Chrome (alle tre stile, Ro, admin); Docker og lyd kan jeg ikke køre eller lytte til her.
+
+Udseende
+- Hver profil har en stil: Leg (stort og enkelt), Studio (mørkt, med egen farve), Pro (roligt, med flere værktøjer) eller Klassisk (studiets eget udseende). Standard følger typen: Let giver Leg, Kun karaoke giver Studio, Studie giver Klassisk. Admin kan vælge en anden under Profiler.
+- Stil er udseende og ikke adgang. En Let-profil med stilen Pro kan stadig kun det, Let må. Barnet skifter selv under Udseende i toppen, begge veje, når som helst. Admin-siden har altid det almindelige udseende.
+- Leg: tre store valg på forsiden (Optag, Lav et beat, Mine sange), Hjem og Tilbage altid synlige med tekst og ikon, trykflader på mindst 64 px, korte sætninger, fejlen "Det lykkedes ikke. Prøv igen.", "Vil du fjerne sangen? Så er den væk." med Behold og Fjern, og "Voksen? Se indstillinger" i stedet for Admin. Favoritter og seneste skjules på forsiden.
+- Studio og Pro: trykflader på 52 og 44 px, egen accentfarve (fire eller seks at vælge imellem), og i Studio et synligt mål ("Mål: 3 sange. Du har 1.").
+- Ro: en knap under Udseende slår al bevægelse fra. Siden følger også enhedens indstilling om mindre bevægelse.
+- Mikrofonen forklares, før browseren spørger ("Appen skal høre dig, når du optager. Den gemmer kun det, du vælger at gemme."), og under optagelse vises en rød prik med teksten Optager.
+- Første gemte sang giver et klistermærke i Leg og Studio. Ingen streaks, nedtællinger eller tilfældige belønninger. Pro viser ingen belønninger.
+- Omdøb af profil bruger nu en dialog i stedet for browserens indbyggede prompt.
+
+Backlog og dokumentation
+- Nye punkter i backlogen fra gennemgangen mod skills: tidsgrænse pr. dag, fast øvre lydstyrke, Læs op, login-historik og Log alle enheder ud, tofaktor (fravalgt), eksport af egne data. Nye standardpunkter lægges til ved opdatering; dine egne ændringer røres ikke.
+- docs/GENNEMGANG-SKILLS.md: gennemgang mod saem-design, saem-admin, saem-design-kids og github-zip-release.
+
+Ikke afprøvet her: Docker-build, GitHub Actions, Dockhand, rigtig mikrofon og lyd, og hvordan børn faktisk oplever stilene.
+
 ## 0.9.0 – 18. december 2026
 Stor udgivelse efter et eksternt review. Alt nedenfor er afprøvet med automatiske tests og i Chrome; lyd og Docker kan jeg ikke lytte til eller køre her (se bunden).
 

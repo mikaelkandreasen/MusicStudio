@@ -1,0 +1,103 @@
+/* © SAEM – design: se LICENSE-DESIGN.md. Stilene Leg, Studio og Pro (saem-design-kids) ovenpå app.css.
+   Farver, størrelser og former kommer fra tokens-kids.css via <html data-age>. */
+
+/* Ro: slår bevægelse fra. Gælder også, når enheden beder om det. */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+html[data-calm] *,html[data-calm] *::before,html[data-calm] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transform:none!important;scroll-behavior:auto!important}
+
+/* fælles for alle tre stile: trykflader, felter og luft følger niveauet */
+[data-age] button,[data-age] .btn,[data-age] select,[data-age] input[type=text],[data-age] input[type=search],[data-age] input[type=password],[data-age] input[type=number]{min-height:var(--tap);font-size:var(--fs-body)}
+[data-age] button,[data-age] .btn{border-width:var(--border);border-radius:var(--radius);padding:0 calc(var(--tap)*.45);display:inline-flex;align-items:center;justify-content:center;gap:10px}
+[data-age] button.primary,[data-age] .btn.primary{background:var(--btn);color:var(--btn-ink);border-color:var(--ink)}
+[data-age=kids] button,[data-age=kids] .btn{border-color:var(--ink);border-bottom-width:calc(var(--border)*2);font-weight:700}
+[data-age=kids] button.primary,[data-age=kids] .btn.primary{border-color:var(--ink)}
+[data-age=tween] button.primary,[data-age=tween] .btn.primary,[data-age=teen] button.primary,[data-age=teen] .btn.primary{border-color:transparent}
+[data-age] button.danger{color:var(--warn);border-color:var(--warn)}
+[data-age] button.big{font-size:var(--fs-btn);min-height:calc(var(--tap)*1.15)}
+[data-age] .row{gap:var(--gap)}
+[data-age] input[type=text],[data-age] input[type=search],[data-age] input[type=password],[data-age] input[type=number],[data-age] select,[data-age] textarea{border-width:var(--border);border-radius:var(--radius-sm);border-color:var(--line);padding:10px 16px}
+[data-age] label{font-size:var(--fs-small)}
+[data-age] .tag{border-radius:var(--radius-sm);letter-spacing:.04em;text-transform:none;font-size:var(--fs-small);padding:4px 12px}
+[data-age] .eyebrow{letter-spacing:.06em;text-transform:none;font-size:var(--fs-small);font-weight:700}
+[data-age] main{max-width:960px}
+[data-age] main p,[data-age] main .lead{max-width:50ch}
+[data-age=tween] main p,[data-age=tween] main .lead{max-width:60ch}
+[data-age=teen] main p,[data-age=teen] main .lead{max-width:75ch}
+[data-age] .hint{border:var(--border) solid var(--line);border-radius:var(--radius-sm);padding:var(--gap)}
+
+/* sidehoved */
+[data-age] .top{padding:12px 20px}
+[data-age] .ghost{min-height:var(--tap);border-width:var(--border);border-radius:var(--radius-sm);font-size:var(--fs-small);padding:0 18px;display:inline-flex;align-items:center}
+[data-age=kids] .top{border-bottom:var(--border) solid var(--k-sun)}
+
+/* flader: tykke streger og runde former i Leg og Studio, linjer i Pro */
+[data-age=kids] .tiles,[data-age=tween] .tiles{border-top:0;gap:var(--gap)}
+[data-age=kids] .tile,[data-age=tween] .tile{border:var(--border) solid var(--line);border-radius:var(--radius);background:var(--surface);min-height:0}
+[data-age=kids] .tile{border-bottom-width:calc(var(--border)*2)}
+[data-age] .tile:hover{background:var(--soft)}
+[data-age] .tile .n{color:var(--ink)}
+[data-age=kids] .tile.bigtile{min-height:220px}
+[data-age=kids] .profiles,[data-age=tween] .profiles{border-top:0;gap:var(--gap)}
+[data-age=kids] .profile,[data-age=tween] .profile{border:var(--border) solid var(--line);border-radius:var(--radius);background:var(--surface);min-height:calc(var(--tap)*1.4);font-family:var(--font-head);font-size:1.9rem}
+[data-age=kids] .profile{border-bottom-width:calc(var(--border)*2)}
+[data-age=kids] .list,[data-age=tween] .list{border-top:0;display:grid;gap:12px}
+[data-age=kids] .item,[data-age=tween] .item{border:var(--border) solid var(--line);border-radius:var(--radius);background:var(--surface);padding:12px 16px}
+[data-age] .fx button{min-height:var(--tap)}
+[data-age=kids] .fx button,[data-age=tween] .fx button{border:var(--border) solid var(--line);border-radius:var(--radius-sm)}
+[data-age] dialog{border-width:var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text)}
+[data-age] dialog::backdrop{background:color-mix(in srgb,var(--k-navy) 55%,transparent)}
+[data-age] #toast{border-radius:var(--radius-sm);font-size:var(--fs-body)}
+[data-age=tween],[data-age=teen]{--btn-ink:#0B1F3A}
+:root[data-age=kids] .progress,:root[data-age=tween] .progress{border-radius:var(--radius-sm);overflow:hidden}
+[data-age] .tabs button{min-height:var(--tap)}
+
+/* Hjem og Tilbage i Leg: altid synlige, tekst og ikon */
+.kbar{display:none}
+[data-age=kids] .kbar{display:flex;gap:var(--gap);padding:12px 20px;background:var(--band);border-bottom:var(--border) solid var(--line)}
+.kbar[hidden]{display:none!important}
+.kbar button{gap:10px}
+.kbar svg{width:28px;height:28px;flex:none}
+
+/* optageindikator: rød prik og tekst, aldrig farve alene */
+.recdot{display:inline-flex;align-items:center;gap:10px;font-weight:700;color:var(--warn)}
+.recdot::before{content:"";width:16px;height:16px;border-radius:50%;background:var(--warn);flex:none}
+@keyframes recpulse{50%{opacity:.35}}
+.recdot.on::before{animation:recpulse 1.4s ease-in-out infinite}
+
+/* mikrofon forklaret før browseren spørger */
+.micnote{display:flex;gap:14px;align-items:flex-start;border:2px solid var(--line);border-radius:var(--radius);padding:14px 18px;margin:0 0 18px;max-width:50ch}
+.micnote svg{width:32px;height:32px;flex:none}
+.micnote p{margin:0}
+
+/* klistermærke ved første gang (Leg) og mål (Studio) */
+.kreward{display:flex;align-items:center;gap:16px;border:var(--border) solid var(--ink);border-radius:var(--radius);background:var(--k-sun);color:var(--k-navy);padding:14px 22px;margin:18px 0;font-weight:700;max-width:46ch}
+.kreward svg{width:44px;height:44px;flex:none}
+[data-age=tween] .kreward{background:var(--k-mint);border-color:transparent}
+[data-age=teen] .kreward{background:transparent;color:var(--text);border-width:0 0 1px;border-radius:0;padding-inline:0}
+.goal{margin:18px 0;max-width:46ch}
+.goal .bar{height:14px;border:2px solid var(--line);border-radius:var(--radius-sm);overflow:hidden;background:var(--surface)}
+.goal .bar i{display:block;height:100%;background:var(--k-mint)}
+
+/* stilvalg */
+.stylepick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}
+.stylepick button{flex-direction:column;min-height:calc(var(--tap,52px)*1.4);text-align:center}
+.stylepick button[aria-pressed=true]{background:var(--btn);color:var(--btn-ink)}
+.stylepick small{font-weight:400}
+.accents{display:flex;gap:12px;flex-wrap:wrap}
+.accents button{width:var(--tap,52px);padding:0;border-radius:50%}
+.accents button[aria-pressed=true]{outline:4px solid var(--ink);outline-offset:3px}
+.voksen{font-size:var(--fs-small,.9rem)}
+
+/* fokus: tydelig i alle stile */
+[data-age] :focus-visible{outline:4px solid var(--k-sky);outline-offset:3px}
+[data-age=teen] :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[data-age] main:focus,[data-age] main:focus-visible{outline:none}
+[data-age] .top .ghost{border-color:var(--deep-outline);color:var(--head-ink)}
+[data-age=kids] .top .ghost{border-bottom-width:var(--border)}
+[data-age] .kbar .icon,[data-age] button .icon{display:inline-flex;margin:0;color:inherit}
+[data-age] .item{min-height:var(--tap)}
+[data-age=kids] .item .btn,[data-age=kids] .item button{min-height:var(--tap)}
+[data-age] .letters button,[data-age] .songrow .side button,[data-age] .tabs button,[data-age] .folderbar button,[data-age] dialog button,[data-age] .favbtn,[data-age] .card3 button,[data-age] .fx .tryit,[data-age] summary,[data-age] .ghost,[data-age] .item,[data-age] input[type=text],[data-age] input[type=search],[data-age] input[type=password],[data-age] input[type=number],[data-age] select{min-height:var(--tap)}
+[data-age] .favbtn,[data-age] .letters button{min-width:var(--tap)}
+[data-age] input[type=range]{height:var(--tap)}
+[data-age=kids] .backlink{display:none}

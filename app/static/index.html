@@ -9,8 +9,11 @@
 <title>Familiens musikstudie</title>
 <link rel="icon" type="image/svg+xml" href="/logo/favicon.svg">
 <script src="/theme.js"></script>
+<script src="/style.js"></script>
 <link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/tokens-kids.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/app-kids.css">
 </head>
 <body>
 <header class="top">
@@ -21,6 +24,7 @@
   <div class="top-right">
     <span id="who" class="who"></span>
     <button class="ghost" id="switch" hidden>Skift profil</button>
+    <button class="ghost" id="stylebtn" hidden>Udseende</button>
     <button class="ghost" data-palette-toggle>Farve</button>
     <button class="ghost" data-theme-toggle>Tema</button>
     <button class="ghost" id="fs" hidden>Fuld skærm</button>
@@ -28,11 +32,13 @@
     <button class="ghost" id="logout" hidden>Log ud</button>
   </div>
 </header>
+<nav class="kbar" id="kbar" hidden aria-label="Hjem og tilbage"></nav>
 <main id="app" tabindex="-1"></main>
 <footer id="foot" class="foot"></footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js"></script>
 <script src="/app-extra.js"></script>
+<script src="/app-kids.js"></script>
 <script src="/app-start.js"></script>
 </body>
 </html>

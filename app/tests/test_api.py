@@ -665,3 +665,35 @@ def test_draft_cleanup(cfg, media):
         st.projects[p["id"]] = p
     assert extras.cleanup_drafts(st, c2) == 1
     assert set(st.projects) >= {"keep1", "new1"} and "old1" not in st.projects
+
+
+def test_profile_style_defaults_and_access_independent(admin, client):
+    """Stil (Leg, Studio, Pro) er udseende. Den følger typen som standard og ændrer ikke adgang."""
+    from starlette.testclient import TestClient
+    kid = admin.post("/api/admin/profiles", json={"name": "Lea", "kind": "let"}).json()
+    kar = admin.post("/api/admin/profiles", json={"name": "Karl", "kind": "karaoke"}).json()
+    stu = admin.post("/api/admin/profiles", json={"name": "Sofie", "kind": "studio"}).json()
+    assert (kid["style"], kar["style"], stu["style"]) == ("leg", "studio", "")
+    assert admin.post("/api/admin/profiles", json={"name": "X", "style": "baby"}).status_code == 400
+    # admin vælger udseende uden at ændre typen
+    r = admin.patch(f"/api/admin/profiles/{kid['id']}", json={"name": "Lea", "style": "pro"}).json()
+    assert r["style"] == "pro" and r["kind"] == "let"
+    # barnet skifter selv; kun egen profil, kun gyldige værdier
+    c = TestClient(client.app, base_url="http://testserver")
+    assert c.post("/api/my/style", json={"style": "leg"}, headers=H).status_code == 401
+    assert c.post(f"/api/profiles/{kid['id']}/select", json={}, headers=H).status_code == 200
+    assert c.post("/api/my/style", json={"style": "studio"}, headers=H).json()["style"] == "studio"
+    assert c.post("/api/my/style", json={"style": "teen"}, headers=H).status_code == 400
+    assert c.get("/api/config").json()["profiles"][0]["style"] in ("", "leg", "studio", "pro")
+    # adgang er uændret: Let-profilen må stadig ikke i admin og er stadig Let
+    assert c.post("/api/admin/profiles", json={"name": "Hack"}).status_code in (401, 403)
+    assert next(p for p in c.get("/api/config").json()["profiles"] if p["id"] == kid["id"])["kind"] == "let"
+    # ældre profiler uden stil får standard efter typen
+    from studio import store as st
+    assert st.DEFAULT_STYLE["let"] == "leg"
+
+
+def test_backlog_seed_adds_new_items_on_update(admin):
+    items = admin.get("/api/admin/backlog").json()["items"]
+    titles = {i["title"] for i in items}
+    assert "Tidsgrænse pr. dag pr. profil" in titles and "Tofaktor til admin" in titles

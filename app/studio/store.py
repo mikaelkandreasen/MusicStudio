@@ -21,6 +21,8 @@ from typing import Any, Optional
 from .config import Config
 
 PROFILE_KINDS = ("studio", "let", "karaoke")
+STYLES = ("", "leg", "studio", "pro")  # udseende (saem-design-kids): "" er studiets almindelige SAEM-udseende
+DEFAULT_STYLE = {"let": "leg", "karaoke": "studio", "studio": ""}
 
 
 def auth_hash(pin: str) -> dict:
@@ -151,6 +153,8 @@ class Store:
             elif kw.get("karaoke") is not None:
                 p["kind"] = "karaoke" if kw["karaoke"] else ("let" if p.get("kind") == "let" else "studio")
             p["karaoke"] = p.get("kind") == "karaoke"
+            if kw.get("style") in STYLES:
+                p["style"] = kw["style"]
             if kw.get("pin") is not None:
                 if kw["pin"] == "":
                     p.pop("pin", None)

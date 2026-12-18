@@ -1,0 +1,117 @@
+/* © SAEM – se LICENSE-DESIGN.md. Aldersniveauer ovenpå saem-design/references/tokens.css (indlæses EFTER den).
+   <html data-age="kids|tween|teen">. Teen kan desuden have data-theme="light" og data-accent="gold|teal|rose|lime|blue|amber".
+   Alle tekst/baggrund-par er målt mod WCAG AA (se references/tilgaengelighed-og-privatliv.md). */
+
+:root{
+  /* Glade kernefarver (kids og tween). Brug dem som FLADER med mørk tekst, aldrig som tekst på lys baggrund. */
+  --k-sun:#FFC93C; --k-sky:#6CC4F7; --k-mint:#6FDDB2; --k-coral:#FF8A75; --k-violet:#B3A8FF;
+  --k-cream:#FFF8EC; --k-navy:#0B1F3A;
+  --k-warn:#C62F1F; --k-ok:#157347;
+  /* Bevægelse (bruges af alle niveauer, dæmpes af prefers-reduced-motion) */
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+
+/* ================= KIDS 7-10: lys, varm, stor, legende ================= */
+:root[data-age=kids]{
+  --bg:var(--k-cream); --surface:#fff; --band:#FFEFD0; --soft:#FFEFD0; --side:#FFEFD0;
+  --ink:var(--k-navy); --text:var(--k-navy); --muted:#4A5A78; --line:var(--k-navy); --rule:var(--k-navy);
+  --accent:var(--k-navy); --btn:var(--k-sun); --btn-ink:var(--k-navy);
+  --head:var(--k-navy); --head-ink:#fff;
+  --warn:var(--k-warn); --warn-soft:#FFE3DD; --ok:var(--k-ok);
+  --deep:var(--k-navy); --deep-text:#F7F6F2; --deep-muted:#C5D0E0; --deep-nav:#fff; --deep-line:#243A5C; --deep-outline:#9FB0C8;
+  --deep-btn:var(--k-sun); --deep-btn-ink:var(--k-navy); --deep-btn-hover:#F2B91F;
+  --radius:20px; --radius-sm:14px; --border:3px;          /* tykke streger og runde former i stedet for skygger */
+  --fs-body:20px; --fs-small:17px; --fs-h1:clamp(34px,7vw,52px); --fs-h2:clamp(26px,5vw,34px); --fs-btn:22px;
+  --tap:64px; --gap:20px; --lh:1.5;
+  --font-head:var(--font-hand); --font-ui:var(--font-body); --head-weight:400;
+  --dur:300ms; --move:1;                                   /* legende: 300 ms, hop og vip */
+  color-scheme:light;
+}
+
+/* ================= TWEEN 11-13: mørk, kontrast, identitet ================= */
+:root[data-age=tween]{
+  --bg:#0E1730; --surface:#18244A; --band:#131E3C; --soft:#1F2D5C; --side:#131E3C;
+  --ink:#fff; --text:#EAF0FF; --muted:#A9B6D3; --line:#2C3C70; --rule:#A9B6D3;
+  --accent:var(--tw-accent,#9D8CFF); --btn:var(--tw-accent,#9D8CFF); --btn-ink:#0E1730;
+  --head:#0A1126; --head-ink:#fff;
+  --warn:#FF8B7A; --warn-soft:#3A2230; --ok:#5EE6B8;
+  --deep:#0A1126; --deep-text:#EAF0FF; --deep-muted:#A9B6D3; --deep-nav:#fff; --deep-line:#2C3C70; --deep-outline:#6F7FB0;
+  --deep-btn:var(--tw-accent,#9D8CFF); --deep-btn-ink:#0E1730; --deep-btn-hover:#B2A5FF;
+  --radius:14px; --radius-sm:10px; --border:2px;
+  --fs-body:17px; --fs-small:14px; --fs-h1:clamp(30px,5vw,44px); --fs-h2:clamp(22px,4vw,28px); --fs-btn:17px;
+  --tap:52px; --gap:16px; --lh:1.5;
+  --font-head:var(--font-body); --font-ui:var(--font-body); --head-weight:800;
+  --dur:200ms; --move:1;
+  color-scheme:dark;
+}
+:root[data-age=tween][data-accent=mint]{--tw-accent:#5EE6B8}
+:root[data-age=tween][data-accent=pink]{--tw-accent:#FF7AB6}
+:root[data-age=tween][data-accent=sun]{--tw-accent:#FFD23F}
+:root[data-age=tween][data-accent=violet]{--tw-accent:#9D8CFF}
+
+/* ================= TEEN 14-17: afdæmpet, stilren, personlig accent ================= */
+:root[data-age=teen]{
+  --bg:#0A1426; --surface:#111E36; --band:#0D192E; --soft:#16253F; --side:#0D192E;
+  --ink:#F7F8FB; --text:#E6EAF2; --muted:#9AA7BF; --line:#22324F; --rule:#9AA7BF;
+  --accent:var(--tn-accent,#C9A66B); --btn:var(--tn-accent,#C9A66B); --btn-ink:#0A1426;
+  --head:#07101F; --head-ink:#F7F8FB;
+  --warn:#F2A877; --warn-soft:#3A2A24; --ok:#8CC9A8;
+  --deep:#07101F; --deep-text:#E6EAF2; --deep-muted:#9AA7BF; --deep-nav:#F7F8FB; --deep-line:#22324F; --deep-outline:#5B6B85;
+  --deep-btn:var(--tn-accent,#C9A66B); --deep-btn-ink:#0A1426; --deep-btn-hover:#B8955A;
+  --radius:4px; --radius-sm:3px; --border:1px;
+  --fs-body:16px; --fs-small:13px; --fs-h1:clamp(28px,4.5vw,40px); --fs-h2:clamp(20px,3.5vw,26px); --fs-btn:15px;
+  --tap:44px; --gap:14px; --lh:1.55;
+  --font-head:var(--font-display); --font-ui:var(--font-body); --head-weight:500;
+  --dur:140ms; --move:0;                                   /* diskret: toner og fades, ingen hop */
+  color-scheme:dark;
+}
+:root[data-age=teen][data-theme=light]{
+  --bg:#F7F6F2; --surface:#fff; --band:#EDEBE3; --soft:#EDEBE3; --side:#EDEBE3;
+  --ink:#0B1F3A; --text:#33445E; --muted:#5A6B85; --line:#CFCBBD; --rule:#0B1F3A;
+  --accent:var(--tn-accent-light,#8A6A2F); --btn:#0B1F3A; --btn-ink:#fff;
+  --head:#0B1F3A; --head-ink:#F7F6F2; --warn:#9B2C2C; --warn-soft:#F8E6DA; --ok:#2F6B4F;
+  color-scheme:light;
+}
+:root[data-age=teen][data-accent=gold]{--tn-accent:#C9A66B;--tn-accent-light:#8A6A2F}
+:root[data-age=teen][data-accent=teal]{--tn-accent:#5FD0C7;--tn-accent-light:#1F6F69}
+:root[data-age=teen][data-accent=rose]{--tn-accent:#F08FA8;--tn-accent-light:#9B3A55}
+:root[data-age=teen][data-accent=lime]{--tn-accent:#B5E26B;--tn-accent-light:#476B14}
+:root[data-age=teen][data-accent=blue]{--tn-accent:#7FA8FF;--tn-accent-light:#2A5CC4}
+:root[data-age=teen][data-accent=amber]{--tn-accent:#F2B35E;--tn-accent-light:#8A5A12}
+
+/* ================= Fælles grundkomponenter (følger tokens) ================= */
+html[data-age]{font-size:100%}
+[data-age] body{font-size:var(--fs-body);line-height:var(--lh);font-family:var(--font-ui)}
+[data-age] h1,[data-age] h2,[data-age] h3{font-family:var(--font-head);font-weight:var(--head-weight);line-height:1.15}
+[data-age] h1{font-size:var(--fs-h1)} [data-age] h2{font-size:var(--fs-h2)}
+[data-age] small,[data-age] .small{font-size:var(--fs-small)}
+
+/* Knapper: kids = "klistermærke" med tyk kant og bund (ingen skygge), tween = fyldt, teen = flad */
+[data-age] .kbtn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:var(--tap);min-width:var(--tap);padding:0 calc(var(--tap)*.5);
+  font:700 var(--fs-btn)/1 var(--font-ui);color:var(--btn-ink);background:var(--btn);border:var(--border) solid var(--ink);border-radius:var(--radius);cursor:pointer;
+  transition:transform var(--dur) var(--ease),background var(--dur) var(--ease)}
+[data-age=kids] .kbtn{border-bottom-width:calc(var(--border)*2)}
+[data-age=tween] .kbtn,[data-age=teen] .kbtn{border-color:transparent}
+[data-age] .kbtn:hover{transform:translateY(calc(var(--move)*-2px))}
+[data-age] .kbtn:active{transform:translateY(calc(var(--move)*2px))}
+[data-age] .kbtn.ghost{background:transparent;color:var(--ink);border:var(--border) solid var(--rule)}
+[data-age] .kbtn:focus-visible,[data-age] a:focus-visible,[data-age] input:focus-visible{outline:4px solid var(--k-sky);outline-offset:3px}
+[data-age=teen] .kbtn:focus-visible,[data-age=teen] a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* Flader: kids/tween = runde, teen = linjer */
+[data-age] .kcard{background:var(--surface);border:var(--border) solid var(--line);border-radius:var(--radius);padding:var(--gap)}
+[data-age=teen] .kcard{background:transparent;border-width:0 0 1px;border-radius:0;padding-inline:0}
+
+/* Feedback og belønning: se references/gamification-og-feedback.md */
+@keyframes k-pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+@keyframes k-fade{from{opacity:0}to{opacity:1}}
+[data-age=kids] .kreward,[data-age=tween] .kreward{animation:k-pop calc(var(--dur)*1.6) var(--ease)}
+[data-age=teen] .kreward{animation:k-fade var(--dur) linear}
+
+@media (prefers-reduced-motion:reduce){
+  [data-age] *,[data-age] *::before,[data-age] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transform:none!important}
+}
+
+/* Farveknapper i stilvalget (samme farver som accenterne ovenfor) */
+.sw-violet{background:#9D8CFF}.sw-mint{background:#5EE6B8}.sw-pink{background:#FF7AB6}.sw-sun{background:#FFD23F}
+.sw-gold{background:#C9A66B}.sw-teal{background:#5FD0C7}.sw-rose{background:#F08FA8}.sw-lime{background:#B5E26B}.sw-blue{background:#7FA8FF}.sw-amber{background:#F2B35E}

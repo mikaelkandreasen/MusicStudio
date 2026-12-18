@@ -44,10 +44,10 @@ const fmtTime = (s) => { s = Math.round(s); return Math.floor(s / 60) + ":" + St
 const fmtSize = (b) => (b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : (b / 1e6).toFixed(0) + " MB");
 const fmtDate = (t) => new Date(t * 1000).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" });
 function dot(color) { return h("span", { class: "dot c-" + (color || "muted") }); }
-function confirmBox(text, yes = "Ja, slet", danger = true) {
+function confirmBox(text, yes = "Ja, slet", danger = true, no = "Nej, behold") {
   return new Promise((res) => {
     const d = h("dialog", {}, h("p", { text }), h("div", { class: "row end" },
-      h("button", { onclick: () => { d.close(); res(false); } }, "Nej, behold"),
+      h("button", { onclick: () => { d.close(); res(false); } }, no),
       h("button", { class: danger ? "danger" : "primary", onclick: () => { d.close(); res(true); } }, yes)));
     d.addEventListener("close", () => { d.remove(); res(false); });
     document.body.append(d); d.showModal();
@@ -55,7 +55,7 @@ function confirmBox(text, yes = "Ja, slet", danger = true) {
 }
 function onLeave(fn) { S.cleanup.push(fn); }
 function setPage(...nodes) { $app.replaceChildren(...nodes.filter((x) => x != null && x !== false)); window.scrollTo(0, 0); }
-function back(href, text = "Tilbage") { return h("p", {}, h("a", { href }, "← " + text)); }
+function back(href, text = "Tilbage") { return h("p", { class: "backlink" }, h("a", { href }, "← " + text)); }
 async function pollJob(id, onProgress) {
   for (;;) {
     const j = await api("/jobs/" + id);
@@ -68,6 +68,7 @@ async function pollJob(id, onProgress) {
 
 function friendly(e) {
   const m = (e && e.message) || String(e || ""), n = e && e.name;
+  if (typeof isLeg === "function" && isLeg() && !/Failed to fetch|NetworkError|Load failed/i.test(m) && !n && !(e && [401, 413, 429].includes(e.status))) return "Det lykkedes ikke. Prøv igen.";
   if (n === "NotAllowedError") return "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad.";
   if (n === "NotFoundError") return "Der er ingen mikrofon. Tjek, at den sidder i, og prøv igen.";
   if (n === "NotReadableError") return "Mikrofonen bruges af et andet program. Luk det, og prøv igen.";
@@ -103,6 +104,7 @@ function renderTop() {
   document.getElementById("adminlink").textContent = S.admin ? "Admin (logget ind)" : "Admin";
   document.getElementById("logout").hidden = !S.admin;
   const foot = document.getElementById("foot");
+  if (typeof applyStyleUi === "function") applyStyleUi();
   if (foot && S.cfg) foot.replaceChildren("Familiens musikstudie · version " + S.cfg.version, " · ", h("a", { href: "#/om" }, "Om Music Studio"), ...(S.admin ? [" · ", h("a", { href: "#/admin/om" }, "Ændringslog")] : []));
 }
 async function adminLogout() { await api("/admin/logout", { method: "POST" }); S.cfg = null; location.hash = "#/home"; await loadConfig(); renderTop(); toast("Du er logget ud af admin"); }
@@ -168,16 +170,16 @@ route(/^\/home$/, async () => {
   const big = (icon, title, text, href) => h("a", { class: "tile bigtile", href }, iconSvg(icon), h("h2", { text: title }), h("p", { text }));
   const extra = h("div", { class: "stack", style: "margin-top:28px" });
   const tiles = kind === "let"
-    ? [big("mic", "Syng", "Vælg en sang og syng. Bagefter hører du din stemme på tre måder.", "#/songs/record"),
-       big("beat", "Lav et beat", "Syng, og få en beat, der passer til din stemme.", "#/beat"),
-       big("note", "Mine sange", "Lyt til det, du har lavet.", "#/mine/play")]
+    ? [big("mic", "Optag", "Vælg en sang og syng.", "#/songs/record"),
+       big("beat", "Lav et beat", "Få musik til din stemme.", "#/beat"),
+       big("note", "Mine sange", "Lyt til dem, du har lavet.", "#/mine/play")]
     : [tile("1", "Optag en sang", "Vælg en sang og syng. Bagefter vælger du en stemme.", "#/songs/record"),
        tile("2", "Auto-Tune", "Gør en optagelse til robot, popstjerne eller alien.", "#/mine/tune"),
        tile("3", "Syng med", "Syng med på sangen og se teksten. Uden optagelse.", "#/songs/sing"),
        tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play"),
        tile("5", "Lav et beat", "Syng først. Bagefter får du forslag til beats, der passer til din stemme.", "#/beat"),
        tile("6", "Familiealbum", "Alle de gemte sange i familien, med store afspilningsknapper.", "#/album")];
-  setPage(h("p", { class: "eyebrow" }, "Hej " + S.profile.name), h("h1", { text: "Hvad vil du lave?" }), h("div", { class: "tiles" }, tiles), extra);
+  setPage(h("p", { class: "eyebrow" }, "Hej " + S.profile.name), h("h1", { text: t({ leg: "Lad os lave musik", studio: "Skab dit eget lydbillede.", pro: "Lav noget, der er dit.", d: "Hvad vil du lave?" }) }), h("div", { class: "tiles" }, tiles), extra);
   homeExtras(extra);
 });
 
@@ -356,6 +358,7 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
   const cover = song.has_video ? null : h("div", { class: "cover" }, song.title);
   const meterBar = h("i"); const meter = h("div", { class: "meter", "aria-hidden": "true" }, meterBar);
   const status = h("p", { class: "lead" }, "Sæt høretelefonerne på, og tryk så på knappen.");
+  const rec = recIndicator();
   const startBtn = h("button", { class: "primary big" }, "Start optagelse");
   const stopBtn = h("button", { class: "big", hidden: true }, "Stop");
   const hints = h("div", { class: "stack" });
@@ -392,7 +395,7 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
       const [m1, m2] = await Promise.all([cap.mark().then((a) => a), cap2 ? cap2.mark() : null]);
       await Promise.all([video.play(), quiet ? track.play() : null]);
       const pre1 = (m1 / cap.sampleRate) * 1000, pre2 = m2 != null ? (m2 / cap2.sampleRate) * 1000 : 0;
-      recording = true; startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Du synger nu";
+      recording = true; startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Du synger nu"; recOn(rec);
       cap.pre = pre1; if (cap2) cap2.pre = pre2;
       stopAuto = autosaveStart(cap, { sid, title: song.title, quiet, profile: S.profile.id, pre: pre1, lat: Math.max(0, Math.round(cap.autoLatencyMs() + mic.adjust)), mic: (cap.label || "").slice(0, 80) });
       await new Promise((res) => { video.onended = res; track.onended = res; stopBtn.onclick = res; });
@@ -406,7 +409,7 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
     }
   }
   async function finish() {
-    video.pause(); track.pause(); recording = false; stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer optagelsen";
+    video.pause(); track.pause(); recording = false; recOff(rec); stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer optagelsen";
     const caps = [cap, cap2].filter(Boolean);
     const data = await Promise.all(caps.map((c) => c.stop()));
     const adjust = mic.adjust;
@@ -430,7 +433,7 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
   startBtn.addEventListener("click", begin);
   const draftBox = h("div", { class: "stack" }); draftBanner(draftBox);
   setPage(back("#/songs/record", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Optag en sang"), h("h1", { text: song.title }),
-    draftBox, h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn, micTestButton(status, meterBar)), origBox, hints);
+    draftBox, micNote(), h("div", { class: "stage" }, video, cover, overlay), meter, rec, status, h("div", { class: "row" }, startBtn, stopBtn, micTestButton(status, meterBar)), origBox, hints);
   if (!song.has_video) video.style.display = "none";
 });
 
@@ -441,6 +444,7 @@ route(/^\/beat$/, async () => {
   const track = new Audio(); track.preload = "auto";
   const meterBar = h("i"); const meter = h("div", { class: "meter", "aria-hidden": "true" }, meterBar);
   const status = h("p", { class: "lead" }, "Sæt høretelefonerne på. Du hører fire klik, og så synger du i takt med klikket.");
+  const rec = recIndicator();
   const startBtn = h("button", { class: "primary big" }, "Start optagelse");
   const stopBtn = h("button", { class: "big", hidden: true }, "Stop");
   const tempos = [[80, "Rolig", "80 slag i minuttet"], [95, "Mellem", "95 slag i minuttet"], [110, "Frisk", "110 slag i minuttet"], [125, "Hurtig", "125 slag i minuttet"]];
@@ -464,18 +468,18 @@ route(/^\/beat$/, async () => {
       await track.play();
       cap.pre = (m1 / cap.sampleRate) * 1000;
       stopAuto = autosaveStart(cap, { kind: "beat", bpm, title: "Beat til din stemme", profile: S.profile.id, pre: cap.pre, lat: Math.max(0, Math.round(cap.autoLatencyMs() + mic.adjust)), mic: (cap.label || "").slice(0, 80) });
-      startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Fire klik, og så synger du. Tryk på Stop, når du er færdig.";
+      startBtn.hidden = true; stopBtn.hidden = false; recOn(rec); status.textContent = "Fire klik, og så synger du. Tryk på Stop, når du er færdig.";
       await new Promise((res) => { track.onended = res; stopBtn.onclick = res; });
       await finish();
     } catch (e) {
-      if (cap) cap.abort(); cap = null; track.pause(); recording = false; drawT(); stopAuto();
+      if (cap) cap.abort(); cap = null; track.pause(); recording = false; recOff(rec); drawT(); stopAuto();
       startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true;
       status.textContent = friendly(e);
       status.className = "lead hint warn";
     }
   }
   async function finish() {
-    track.pause(); stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer stemmen";
+    track.pause(); recOff(rec); stopBtn.disabled = true; status.className = "lead"; status.textContent = "Gemmer stemmen";
     const c = cap; const data = await c.stop(); cap = null;
     if (peakOf(data) < 0.01) { toast("Optagelsen er næsten helt stille. Tjek mikrofonen", true); location.reload(); return; }
     const pr = await api("/beats", { method: "POST", json: { bpm } });
@@ -494,7 +498,7 @@ route(/^\/beat$/, async () => {
   setPage(back("#/home", "Tilbage"), h("p", { class: "eyebrow" }, "Beat til din stemme"), h("h1", { text: "Syng først, vælg beat bagefter" }),
     h("p", { class: "muted", text: "Vælg et tempo. Du synger til klikket, og bagefter laver studiet forslag til beats i samme toneart og tempo som din stemme." }),
     (() => { const b = h("div", { class: "stack" }); draftBanner(b); return b; })(),
-    h("h3", { text: "Tempo" }), tbox, meter, status, h("div", { class: "row" }, startBtn, stopBtn, micTestButton(status, meterBar)),
+    micNote(), h("h3", { text: "Tempo" }), tbox, meter, rec, status, h("div", { class: "row" }, startBtn, stopBtn, micTestButton(status, meterBar)),
     h("div", { class: "hint", style: "margin-top:14px" }, "Brug høretelefoner. Ellers hører mikrofonen klikket fra højttaleren."));
 });
 
@@ -647,7 +651,7 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
       h("div", { class: "row" },
         mine ? h("button", { class: "primary", onclick: save }, pr.saved ? "Gem igen" : "Gem sangen") : null,
         dl("mp3", "Hent som mp3"), dl("wav", "Hent som wav"), h("a", { class: "btn", href: `/api/projects/${pid}/export.zip` }, "Hent alt (zip)")),
-      mine ? h("div", { class: "row" }, h("a", { class: "btn", href: "#/record/" + pr.song_id }, "Syng den igen"), h("button", { class: "danger", onclick: del }, "Slet sangen")) : null,
+      mine ? h("div", { class: "row" }, h("a", { class: "btn", href: "#/record/" + pr.song_id }, isLeg() ? "Prøv igen" : "Syng den igen"), h("button", { class: "danger", onclick: del }, isLeg() ? "Fjern sangen" : "Slet sangen")) : null,
       mine && S.admin && kind !== "let" ? adminTuning() : null,
       projectExtras(pr, { mine, reload: async () => { pr = await api("/projects/" + pid); drawResult(); } }),
     );
@@ -668,10 +672,10 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
   }
   async function save() {
     const fd = new FormData(); fd.append("title", titleIn.value);
-    try { pr = await api(`/projects/${pid}/save`, { method: "POST", body: fd }); toast("Sangen er gemt"); drawResult(); } catch (e) { toast(e.message, true); }
+    try { pr = await api(`/projects/${pid}/save`, { method: "POST", body: fd }); toast("Sangen er gemt"); drawResult(); const rw = rewardOnce("firstsong", "Din første sang. Den er gemt.", "Første sang gemt."); if (rw) $app.prepend(rw); } catch (e) { toast(e.message, true); }
   }
   async function del() {
-    if (!(await confirmBox("Vil du slette sangen for altid? Det kan ikke fortrydes."))) return;
+    if (isLeg() ? !(await confirmBox("Vil du fjerne sangen? Så er den væk.", "Fjern", true, "Behold")) : !(await confirmBox("Vil du slette sangen for altid? Det kan ikke fortrydes."))) return;
     try { await api("/projects/" + pid, { method: "DELETE" }); toast("Sangen er slettet"); location.hash = "#/mine/play"; } catch (e) { toast(e.message, true); }
   }
   setPage(back("#/mine/play", "Mine sange"), h("p", { class: "eyebrow" }, pr.owner_name + " · " + pr.song_title + (pr.forked_from ? " · fortsat fra " + pr.forked_from.owner_name : "")), h("h1", { text: pr.title }),

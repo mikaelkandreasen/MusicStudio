@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import butter, sosfilt
+from scipy.signal import lfilter, butter, sosfilt
 
 from . import audio, keydetect, pitch
 
@@ -219,6 +219,133 @@ def _notes(prog_chord, tonic: int):
     return r, [r, r + (3 if q == "m" else 4), r + 7]
 
 
+# ----------------------------------------------------------------- instrumenter, der kan slås til og fra
+INSTRUMENTS = [
+    ("trommer", "Trommer"), ("flere_trommer", "Flere trommer"), ("bas", "Synth-bas"), ("elbas", "Elektrisk bas"),
+    ("elguitar", "Elektrisk guitar"), ("guitar", "Almindelig guitar"), ("akkorder", "Akkorder og keys"),
+]
+DEFAULT_INST = ("trommer", "bas", "akkorder")
+_INST_KEYS = {k for k, _ in INSTRUMENTS}
+
+
+def parse_inst(s) -> tuple:
+    """Gør en kommasepareret liste til en sorteret tuple af kendte instrumenter. Tom eller manglende giver standardmixet."""
+    if s is None or s == "":
+        return tuple(sorted(DEFAULT_INST))
+    if isinstance(s, str):
+        s = s.split(",")
+    out = sorted({x.strip() for x in s if x.strip() in _INST_KEYS})
+    return tuple(out)
+
+
+def inst_key(inst: tuple) -> str:
+    return "std" if inst == tuple(sorted(DEFAULT_INST)) else "-".join(inst) or "stille"
+
+
+def _ks(midi: float, dur: float, bright: float = 0.5, gain: float = 0.996) -> np.ndarray:
+    """Plukket streng (Karplus-Strong som filter): akustisk guitar og elektrisk bas."""
+    f = 440.0 * 2 ** ((midi - 69) / 12)
+    n = int(dur * SR)
+    N = max(2, int(round(SR / f - 0.5)))
+    x = np.zeros(n, np.float32)
+    burst = _RNG.uniform(-1, 1, N).astype(np.float32)
+    if bright < 1:
+        burst = np.convolve(burst, np.ones(3) / 3, "same").astype(np.float32) * (1 - bright * 0.2)
+    x[:N] = burst
+    a = np.zeros(N + 2)
+    a[0] = 1.0
+    a[N] -= 0.5 * gain
+    a[N + 1] -= 0.5 * gain
+    y = lfilter([1.0], a, x).astype(np.float32)
+    y *= np.minimum(1, np.arange(n) / SR * 400) * np.minimum(1, np.maximum(0, (dur - np.arange(n) / SR)) * 30)
+    return y
+
+
+_cache: dict = {}
+
+
+def _cached(key, fn):
+    if key not in _cache:
+        if len(_cache) > 400:
+            _cache.clear()
+        _cache[key] = fn()
+    return _cache[key]
+
+
+def acoustic(midi: int, dur: float) -> np.ndarray:
+    return _cached(("ag", midi, round(dur, 2)), lambda: _lp(_ks(midi, dur, 0.7, 0.997), 6500) * 0.9)
+
+
+def ebass(midi: int, dur: float) -> np.ndarray:
+    def mk():
+        y = _ks(midi, dur, 0.2, 0.9985)
+        y = _lp(y, 900) * 2.2
+        t = np.arange(len(y)) / SR
+        f = 440.0 * 2 ** ((midi - 69) / 12)
+        y += np.sin(2 * np.pi * f * t) * np.exp(-t * 3.0) * 0.25  # grundtone, så den bærer på små højttalere
+        return np.tanh(y * 1.2).astype(np.float32) * 0.8
+    return _cached(("eb", midi, round(dur, 2)), mk)
+
+
+def eguitar(midis: tuple, dur: float, mute: bool) -> np.ndarray:
+    """Forvrænget guitarakkord (grund, kvint og oktav), med eller uden håndfladedæmpning."""
+    def mk():
+        n = int(dur * SR)
+        t = np.arange(n) / SR
+        y = np.zeros(n)
+        for m in midis:
+            f = 440.0 * 2 ** ((m - 69) / 12)
+            for d in (-0.003, 0.003):
+                for k in range(1, max(2, min(12, int(5000 / f))) + 1):
+                    y += np.sin(2 * np.pi * f * (1 + d) * k * t) / k
+        env = np.exp(-t * (28 if mute else 2.2)) * np.minimum(1, t * 400) * np.minimum(1, np.maximum(0, dur - t) * 40)
+        y = np.tanh(5.0 * y / max(1, len(midis)) * env)  # kraftig forvrængning
+        y = _lp(y.astype(np.float32), 3200)  # højttalerkabinet
+        return (y * 0.38).astype(np.float32)
+    return _cached(("eg", midis, round(dur, 2), mute), mk)
+
+
+def tom(freq: float) -> np.ndarray:
+    n = int(0.4 * SR)
+    t = np.arange(n) / SR
+    f = freq * (1 + 0.5 * np.exp(-t * 18))
+    y = np.sin(2 * np.pi * np.cumsum(f) / SR) * _env(n, 9)
+    y += 0.25 * _bp(_RNG.standard_normal(n).astype(np.float32), 800, 4000) * _env(n, 40)
+    return y.astype(np.float32) * 0.9
+
+
+def crash() -> np.ndarray:
+    n = int(2.2 * SR)
+    noise = sosfilt(butter(2, 4500, "highpass", fs=SR, output="sos"), _RNG.standard_normal(n)).astype(np.float32)
+    return noise * _env(n, 2.2) * 0.35
+
+
+def shaker() -> np.ndarray:
+    n = int(0.05 * SR)
+    noise = _bp(_RNG.standard_normal(n).astype(np.float32), 5500, 12000)
+    return noise * np.minimum(1, np.arange(n) / SR * 400) * _env(n, 60) * 0.4
+
+
+def tambourine() -> np.ndarray:
+    n = int(0.18 * SR)
+    noise = sosfilt(butter(2, 6000, "highpass", fs=SR, output="sos"), _RNG.standard_normal(n)).astype(np.float32)
+    e = _env(n, 22)
+    for k in (0.018, 0.034):
+        e[int(k * SR):] += 0.7 * _env(n - int(k * SR), 22)
+    return noise * e * 0.3
+
+
+def _guitar_notes(root: int, q: str) -> list[int]:
+    """Åben stemning i guitarens leje (E2 til E4)."""
+    r = root - 12
+    while r < 40:
+        r += 12
+    while r > 52:
+        r -= 12
+    third = 3 if q == "m" else 4
+    return [r, r + 7, r + 12, r + 12 + third, r + 19, r + 24]
+
+
 # ----------------------------------------------------------------- mønstre (16 skridt pr. takt)
 def _steps(*a):
     return set(a)
@@ -236,6 +363,79 @@ PATTERNS = {
 }
 
 
+EG_PAT = {  # (skridt, dæmpet)
+    "rock": [(0, False), (2, True), (4, True), (6, True), (8, False), (10, True), (12, True), (14, True)],
+    "pop": [(0, False), (3, True), (6, True), (8, False), (11, True), (14, True)],
+    "ballade": [(0, False)],
+    "dance": [(2, True), (6, True), (10, True), (14, True)],
+    "disco": [(2, True), (3, True), (6, True), (7, True), (10, True), (11, True), (14, True), (15, True)],
+    "hiphop": [(0, False), (7, True), (10, True)],
+    "lofi": [(0, False), (8, False)],
+    "trap": [(0, False), (10, True)],
+}
+AG_PAT = {  # (skridt, retning)
+    "pop": [(0, "d"), (4, "d"), (6, "u"), (10, "u"), (12, "d"), (14, "u")],
+    "rock": [(0, "d"), (4, "d"), (6, "u"), (8, "d"), (12, "d"), (14, "u")],
+    "ballade": "pick",
+    "dance": [(0, "d"), (4, "d"), (8, "d"), (12, "d")],
+    "disco": [(0, "d"), (2, "u"), (4, "d"), (6, "u"), (8, "d"), (10, "u"), (12, "d"), (14, "u")],
+    "hiphop": [(0, "d"), (6, "u"), (8, "d")],
+    "lofi": [(0, "d"), (6, "u"), (8, "d"), (14, "u")],
+    "trap": [(0, "d"), (8, "d")],
+}
+
+
+def _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs, egt, agt, snd) -> None:
+    q = ch[1]
+    if "flere_trommer" in inst:
+        every4 = (b - 1) % 4 == 0
+        if every4:
+            _add(extra, crash(), at(0), 0.8)
+        for s in (4, 12):
+            _add(extra, tambourine(), at(s), 0.7)
+        for s in range(1, 16, 2):  # sekstendedele på shaker, så der er mere puls
+            _add(extra, shaker(), at(s), 0.55 if s % 4 == 1 else 0.4)
+        for s in (7, 15):  # spøgelsesnoder på lilletrommen
+            _add(extra, snd["s"], at(s), 0.22)
+        if (b - 1) % 4 == 3:  # tom-fill i sidste slag hver fjerde takt
+            for s, f in ((12, 190), (13, 190), (14, 140), (15, 100)):
+                _add(extra, tom(f), at(s), 0.8)
+    if "elbas" in inst:
+        steps = p["bass"] if len(p["bass"]) > 1 else [0]
+        if style == "ballade":
+            steps = [0, 8]
+        for i, s in enumerate(steps):
+            midi = root - 12 + (12 if p.get("octave") and i % 2 else 0)
+            while midi > 43:
+                midi -= 12
+            while midi < 28:
+                midi += 12
+            dur = max(0.25, (step * (2 if len(steps) > 2 else 6)) / SR * 1.3)
+            _add(ebs, ebass(midi, dur), at(s), 0.9 if s % 4 == 0 else 0.7)
+    if "elguitar" in inst:
+        r = root - 12
+        while r < 40:
+            r += 12
+        while r > 52:
+            r -= 12
+        for s, mute in EG_PAT.get(style, EG_PAT["pop"]):
+            long = (not mute) and style in ("rock", "ballade", "lofi", "hiphop", "trap")
+            dur = (4 * 60.0 / (bar / SR * 60.0 / 4) ) if False else (bar / SR * (0.95 if style == "ballade" else 0.45 if long else 0.2))
+            _add(egt, eguitar((r, r + 7, r + 12), dur if not mute else 0.16, mute), at(s), 0.9 if not mute else 0.65)
+    if "guitar" in inst:
+        notes = _guitar_notes(root, q)
+        pat = AG_PAT.get(style, AG_PAT["pop"])
+        if pat == "pick":
+            order = [0, 1, 2, 3, 4, 3, 2, 1]
+            for i, ix in enumerate(order):
+                _add(agt, acoustic(notes[ix], 1.6), at(i * 2), 0.8)
+        else:
+            for s, d in pat:
+                seq = notes if d == "d" else list(reversed(notes[1:5]))
+                for k, m in enumerate(seq):
+                    _add(agt, acoustic(m, 1.4 if s % 8 == 0 else 0.9), at(s) + int(k * 0.011 * SR), 0.7 if s % 4 == 0 else 0.5)
+
+
 def _add(buf: np.ndarray, snd: np.ndarray, pos: int, g: float = 1.0) -> None:
     if pos < 0 or pos >= len(buf):
         return
@@ -243,9 +443,10 @@ def _add(buf: np.ndarray, snd: np.ndarray, pos: int, g: float = 1.0) -> None:
     buf[pos:e] += snd[: e - pos] * g
 
 
-def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float) -> np.ndarray:
+def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float, inst=None) -> np.ndarray:
     """Stereo 44,1 kHz, som starter på første slag i indtællingen og varer mindst `seconds` (hele takter, plus en lang sidste akkord)."""
     p = PATTERNS[style]
+    inst = set(parse_inst(inst))
     bar = int(4 * 60.0 / bpm * SR)
     step = bar / 16.0
     nbars = max(4, int(math.ceil(seconds * SR / bar)) + 1)
@@ -253,6 +454,10 @@ def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float) ->
     drums = np.zeros(n, np.float32)
     bass = np.zeros(n, np.float32)
     harm = np.zeros(n, np.float32)
+    extra = np.zeros(n, np.float32)   # flere trommer
+    ebs = np.zeros(n, np.float32)     # elektrisk bas
+    egt = np.zeros(n, np.float32)     # elektrisk guitar
+    agt = np.zeros(n, np.float32)     # almindelig guitar
     soft = 0.6 if p.get("soft") else 1.0
     snd = {"k": kick(), "s": snare(0.4 if style != "lofi" else 0.25), "c": clap(), "h": hat(), "o": hat(True)}
     for b in range(nbars):
@@ -263,41 +468,42 @@ def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float) ->
         def at(s: int) -> int:
             sw = p["swing"] * step if s % 2 == 1 else 0.0
             return b0 + int(s * step + sw)
-        for s in p["kick"]:
+        for s in (p["kick"] if "trommer" in inst else ()):
             _add(drums, snd["k"], at(s), 0.9 * (soft if style == "ballade" else 1.0) * (0.5 if style == "ballade" else 1))
-        for s in p.get("snare", ()):
+        for s in (p.get("snare", ()) if "trommer" in inst else ()):
             _add(drums, snd["s"], at(s), 0.75 * soft)
-        for s in p.get("clap", ()):
+        for s in (p.get("clap", ()) if "trommer" in inst else ()):
             _add(drums, snd["c"], at(s), 0.8)
-        for s in p["hat"]:
+        for s in (p["hat"] if "trommer" in inst else ()):
             g = 0.6 if s % 4 else 0.9
             if p.get("roll") and s >= 12:
                 g *= 0.8
             _add(drums, snd["h"], at(s), g * soft * (0.5 if style == "disco" else 1))
-        for s in p.get("ohat", ()):
+        for s in (p.get("ohat", ()) if "trommer" in inst else ()):
             _add(drums, snd["o"], at(s), 0.5)
-        if p.get("roll"):
+        if p.get("roll") and "trommer" in inst:
             for s in (14, 15):  # hurtige hi-hat-ruller i enden af takten
                 _add(drums, snd["h"], at(s) + int(step / 2), 0.5)
         blen = int((step * 2 if len(p["bass"]) > 2 else step * 6) )
-        for i, s in enumerate(p["bass"]):
+        for i, s in enumerate(p["bass"] if "bas" in inst else ()):
             midi = root - 12 + (12 if p.get("octave") and i % 2 else 0)
             dur = 2.2 if p["bass_kind"] == "sub" else max(0.12, blen / SR * (1.0 if style != "ballade" else 6))
             _add(bass, tone(midi, dur, p["bass_kind"]), at(s), 0.9)
-        if p.get("chord"):
+        if p.get("chord") and "akkorder" in inst:
             for m in notes + [notes[0] + 12]:
                 _add(harm, tone(m, 4 * 60.0 / bpm, "pad"), b0, 0.7 * soft)
-        if p.get("arp"):
+        if p.get("arp") and "akkorder" in inst:
             order = [notes[0], notes[2], notes[1] + 12, notes[2], notes[0] + 12, notes[2], notes[1] + 12, notes[2]]
             for i, m in enumerate(order):
                 _add(harm, tone(m, 0.9, "keys"), at(i * 2), 0.8)
-        if p.get("stab"):
+        if p.get("stab") and "akkorder" in inst:
             for s in p["stab"]:
                 voices = [notes[0], notes[1], notes[2]] if p["stab_kind"] != "saw" else [notes[0] - 12, notes[0], notes[2]]
                 for m in voices:
                     _add(harm, tone(m + (12 if p["stab_kind"] == "pluck" else 0), 0.45 if p["stab_kind"] != "saw" else 0.9, p["stab_kind"]), at(s), 0.55)
-    harm = harm
-    mix = 0.9 * drums + 1.0 * bass + 0.8 * harm
+        if inst & {"flere_trommer", "elbas", "elguitar", "guitar"}:
+            _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs, egt, agt, snd)
+    mix = 0.9 * drums + 1.0 * bass + 0.8 * harm + 0.65 * extra + 1.0 * ebs + 0.75 * egt + 0.8 * agt
     if p.get("soft"):
         mix = _lp(mix, 4200)
         mix += _lp(_RNG.standard_normal(n).astype(np.float32), 3000) * 0.004  # let støj, som en gammel plade

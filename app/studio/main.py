@@ -220,7 +220,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "default_preset": presets.DEFAULT_PRESET,
             "note_names": keydetect.NOTE_NAMES,
             "colors": PROFILE_COLORS,
-            "genres": songs.GENRES,
+            "genres": songs.GENRES, "instruments": [{"id": k, "label": v} for k, v in beats.INSTRUMENTS], "default_instruments": list(beats.DEFAULT_INST),
             "types": songs.TYPES,
             "admin": bool(admin_user(request)),
             "metube_url": cfg.metube_url if admin_user(request) else "",
@@ -735,14 +735,22 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     def beat_vocal(pid: str) -> Path:
         return beat_dir(pid) / "vocal.wav"
 
-    def beat_wav(pr: dict, style: str) -> Path:
+    def inst_of(inst: str) -> tuple:
+        t = beats.parse_inst(inst)
+        if not t:
+            raise HTTPException(400, "Vælg mindst ét instrument")
+        return t
+
+    def beat_wav(pr: dict, style: str, inst: tuple = ()) -> Path:
+        inst = inst or beats.parse_inst(None)
         info = pr.get("beat") or {}
         opt = next((o for o in info.get("options", []) if o["id"] == style), None)
         if not opt:
             raise HTTPException(404, "Ukendt beat")
-        p = beat_dir(pr["id"]) / f"{style}.wav"
+        k = beats.inst_key(inst)
+        p = beat_dir(pr["id"]) / (f"{style}.wav" if k == "std" else f"{style}__{k}.wav")
         if not p.exists():
-            st = beats.render_beat(style, opt["prog"], info["tonic"], info["bpm"], info["duration"] + 2.0)
+            st = beats.render_beat(style, opt["prog"], info["tonic"], info["bpm"], info["duration"] + 2.0, inst)
             audio.write_wav(p, st, audio.SR)
         return p
 
@@ -778,23 +786,28 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return jobs.submit("beat", pid, work)
 
     @app.get("/api/projects/{pid}/beat/{style}/preview.wav")
-    def beat_preview(pid: str, style: str):
+    def beat_preview(pid: str, style: str, inst: str = ""):
         pr = project_or_404(pid)
+        it = inst_of(inst)
         if not beat_vocal(pid).exists():
             raise HTTPException(409, "Stemmen er ikke klar endnu")
-        out = beat_dir(pid) / f"{style}_preview.wav"
+        k = beats.inst_key(it)
+        out = beat_dir(pid) / (f"{style}_preview.wav" if k == "std" else f"{style}__{k}_preview.wav")
         if not out.exists():
-            render.render_mix(beat_wav(pr, style), [(beat_vocal(pid), 1.0)], out, 0.8)
+            render.render_mix(beat_wav(pr, style, it), [(beat_vocal(pid), 1.0)], out, 0.8)
         return FileResponse(out, media_type="audio/wav", content_disposition_type="inline")
 
     @app.post("/api/projects/{pid}/beat/{style}/choose")
-    def beat_choose(pid: str, style: str, request: Request):
+    def beat_choose(pid: str, style: str, request: Request, inst: str = ""):
         pr = project_or_404(pid)
         need_owner(request, pr)
-        src = beat_wav(pr, style)
+        it = inst_of(inst)
+        src = beat_wav(pr, style, it)
         info = pr["beat"]
         opt = next(o for o in info["options"] if o["id"] == style)
-        title = f"Beat: {opt['label']}, {info['key_label']}, {info['bpm']} bpm"
+        names = dict(beats.INSTRUMENTS)
+        extra = "" if beats.inst_key(it) == "std" else " med " + ", ".join(names[x].lower() for x in it)
+        title = f"Beat: {opt['label']}, {info['key_label']}, {info['bpm']} bpm{extra}"
         with store.lock:
             sid = pr.get("song_id") or new_id()
             d = store.song_dir(sid)
@@ -814,6 +827,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             pr["title"] = title
             pr["render"] = None
             info["chosen"] = style
+            info["inst"] = list(it)
             store.save_project(pr)
         rd = store.rec_dir(pid)
         (rd / "mix.wav").unlink(missing_ok=True)

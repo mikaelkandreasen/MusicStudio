@@ -1,5 +1,11 @@
 # Ændringslog
 
+## 0.7.0 – 18. december 2026
+- Beat-generatoren: på siden med beat-forslag kan man nu slå instrumenter til og fra og høre forskellen med det samme: Trommer, Flere trommer (crash, tamburin, shaker, spøgelsesnoder og tom-fills), Synth-bas, Elektrisk bas, Elektrisk guitar (forvrænget, med dæmpede og åbne akkorder), Almindelig guitar (strums og fingerspil) og Akkorder og keys.
+- Elektrisk bas slår Synth-bas fra, og omvendt. Mindst ét instrument skal være med. Standard er som før: Trommer, Synth-bas og Akkorder og keys.
+- Det valgte mix gemmes med sangen, og instrumenterne står i sangens titel, hvis det ikke er standardmixet.
+- Alt er computerlavet og lyder som en demo. Jeg har ikke kunnet lytte til det, så toner og tempo er kun målt, ikke hørt.
+
 ## 0.6.1 – 17. december 2026
 - Log ud ligger nu i topbjælken, så længe man er logget ind som admin. Versionen står i sidefoden, og under Admin, Version står hele ændringsloggen.
 - Overblik opdaterer sig selv hvert 30. sekund, advarer ved 85 og 95 procent fuld disk, viser status for backup med tekst og viser de seneste fejl fra loggen.

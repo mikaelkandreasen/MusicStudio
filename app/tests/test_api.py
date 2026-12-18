@@ -279,8 +279,15 @@ def test_beat_for_vocal(admin, cfg):
     d, sr = sf.read(io.BytesIO(r.content))
     assert d.ndim == 2 and np.isfinite(d).all() and d.shape[0] / sr > 15
     assert admin.post(f"/api/projects/{pid}/beat/ukendt/choose", headers=H2).status_code == 404
-    ch = admin.post(f"/api/projects/{pid}/beat/ballade/choose", headers=H2).json()
-    assert ch["song_id"] and ch["beat"]["chosen"] == "ballade"
+    # instrumentvalg: eget mix, andet end standard, og mindst ét instrument
+    cf = admin.get("/api/config").json()
+    assert {i["id"] for i in cf["instruments"]} >= {"trommer", "flere_trommer", "elbas", "elguitar", "guitar"}
+    r1 = admin.get(f"/api/projects/{pid}/beat/rock/preview.wav?inst=trommer,flere_trommer,elbas,elguitar,guitar")
+    assert r1.status_code == 200 and r1.content != admin.get(f"/api/projects/{pid}/beat/rock/preview.wav").content
+    assert admin.get(f"/api/projects/{pid}/beat/rock/preview.wav?inst=ugyldig").status_code == 400
+    ch = admin.post(f"/api/projects/{pid}/beat/ballade/choose?inst=guitar,elbas", headers=H2).json()
+    assert ch["song_id"] and ch["beat"]["chosen"] == "ballade" and ch["beat"]["inst"] == ["elbas", "guitar"]
+    assert "almindelig guitar" in ch["title"].lower() and "elektrisk bas" in ch["title"].lower()
     songs = admin.get("/api/songs").json()["songs"]
     s = next(s for s in songs if s["id"] == ch["song_id"])
     assert s["key"]["label"].startswith("D") and "Ballade" in s["title"]

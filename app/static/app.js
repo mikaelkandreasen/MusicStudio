@@ -457,20 +457,32 @@ route(/^\/beat\/([\w-]+)$/, async (pid) => {
   const pickBtn = h("button", { class: "primary big", disabled: true }, "Brug det her beat");
   const note = h("p", { class: "muted", text: "Tryk på et beat for at høre det sammen med din stemme." });
   const box = h("div", { class: "fx" });
+  const sel = new Set(b.inst || S.cfg.default_instruments);
+  const instQ = () => "?inst=" + encodeURIComponent([...sel].sort().join(","));
+  const instRow = h("div", { class: "fx", role: "group", "aria-label": "Instrumenter", style: "grid-template-columns:repeat(auto-fill,minmax(150px,1fr))" });
+  function preview() { if (!cur) return; note.textContent = "Laver forslaget med de valgte instrumenter. Første gang tager det et øjeblik."; player.src = `/api/projects/${pid}/beat/${cur}/preview.wav${instQ()}`; player.play().catch(() => {}); }
+  function drawInst() {
+    instRow.replaceChildren(...S.cfg.instruments.map((x) => h("button", { class: sel.has(x.id) ? "on" : "", "aria-pressed": String(sel.has(x.id)), disabled: busy, style: "min-height:64px", onclick: () => {
+      if (sel.has(x.id)) { if (sel.size === 1) { toast("Vælg mindst ét instrument", true); return; } sel.delete(x.id); }
+      else { sel.add(x.id); if (x.id === "elbas") sel.delete("bas"); if (x.id === "bas") sel.delete("elbas"); }
+      drawInst(); preview();
+    } }, h("b", { text: x.label }), h("span", { text: sel.has(x.id) ? "Med" : "Fra" }))));
+  }
   onLeave(() => player.pause());
   function draw() {
-    box.replaceChildren(...b.options.map((o, i) => h("button", { class: o.id === cur ? "on" : "", disabled: busy, onclick: () => { cur = o.id; player.src = `/api/projects/${pid}/beat/${o.id}/preview.wav`; player.play().catch(() => {}); pickBtn.disabled = false; note.textContent = o.label + ": " + o.hint + ". Akkorder: " + o.chords + "."; draw(); } },
+    box.replaceChildren(...b.options.map((o, i) => h("button", { class: o.id === cur ? "on" : "", disabled: busy, onclick: () => { cur = o.id; preview(); pickBtn.disabled = false; note.textContent = o.label + ": " + o.hint + ". Akkorder: " + o.chords + "."; draw(); } },
       h("b", { text: o.label }), h("span", { text: o.chords + (i < 3 ? " · passer bedst" : "") }))));
   }
-  draw();
+  draw(); drawInst();
   pickBtn.onclick = async () => {
-    busy = true; pickBtn.disabled = true; draw(); note.textContent = "Gemmer beatet";
-    try { await api(`/projects/${pid}/beat/${cur}/choose`, { method: "POST" }); location.hash = "#/project/" + pid; }
-    catch (e) { busy = false; pickBtn.disabled = false; draw(); toast(e.message, true); }
+    busy = true; pickBtn.disabled = true; draw(); drawInst(); note.textContent = "Gemmer beatet";
+    try { await api(`/projects/${pid}/beat/${cur}/choose${instQ()}`, { method: "POST" }); location.hash = "#/project/" + pid; }
+    catch (e) { busy = false; pickBtn.disabled = false; draw(); drawInst(); toast(e.message, true); }
   };
   setPage(back("#/beat", "Optag en ny stemme"), h("p", { class: "eyebrow" }, `${b.key_label} · ${b.bpm} slag i minuttet`), h("h1", { text: "Vælg et beat til din stemme" }),
     h("p", { class: "muted", text: "Studiet har fundet toneart og tempo ud fra din stemme og valgt akkorder, der passer til det, du sang. Beatsene er lavet af computeren, så de lyder som en demo." }),
-    box, player, note, h("div", { class: "row" }, pickBtn));
+    h("h3", { text: "Stil" }), box, h("h3", { style: "margin-top:24px", text: "Instrumenter" }),
+    h("p", { class: "muted", text: "Slå instrumenter til og fra, og hør forskellen med det samme. Tryk på en stil først." }), instRow, player, note, h("div", { class: "row" }, pickBtn));
 });
 
 /* ---------- syng med (uden optagelse) ---------- */

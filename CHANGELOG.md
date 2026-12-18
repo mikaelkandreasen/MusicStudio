@@ -1,5 +1,10 @@
 # Ændringslog
 
+## 0.8.0 – 18. december 2026
+- Ny stil i beat-generatoren: Dakke dak, med bum på hvert slag, klap på 2 og 4, åbne hi-hats og hårde rave-stød.
+- Nye instrumenter, som kan slås til og fra: Dakke dak-bas (kort og tung bas mellem sparkene, bum-dak-bum-dak) og Beatbox (bum, pf, ts, klik, læbetrille og wub-bas). Dakke dak-bas, Synth-bas og Elektrisk bas afløser hinanden, så der kun spiller én bas ad gangen.
+- Beatbox-lydene er lavet af computeren og er ikke indspillede stemmer. Jeg har målt, at hver lyd lander på det rigtige skridt i takten, men ikke hørt dem.
+
 ## 0.7.0 – 18. december 2026
 - Beat-generatoren: på siden med beat-forslag kan man nu slå instrumenter til og fra og høre forskellen med det samme: Trommer, Flere trommer (crash, tamburin, shaker, spøgelsesnoder og tom-fills), Synth-bas, Elektrisk bas, Elektrisk guitar (forvrænget, med dæmpede og åbne akkorder), Almindelig guitar (strums og fingerspil) og Akkorder og keys.
 - Elektrisk bas slår Synth-bas fra, og omvendt. Mindst ét instrument skal være med. Standard er som før: Trommer, Synth-bas og Akkorder og keys.

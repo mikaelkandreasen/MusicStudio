@@ -464,7 +464,11 @@ route(/^\/beat\/([\w-]+)$/, async (pid) => {
   function drawInst() {
     instRow.replaceChildren(...S.cfg.instruments.map((x) => h("button", { class: sel.has(x.id) ? "on" : "", "aria-pressed": String(sel.has(x.id)), disabled: busy, style: "min-height:64px", onclick: () => {
       if (sel.has(x.id)) { if (sel.size === 1) { toast("Vælg mindst ét instrument", true); return; } sel.delete(x.id); }
-      else { sel.add(x.id); if (x.id === "elbas") sel.delete("bas"); if (x.id === "bas") sel.delete("elbas"); }
+      else {
+        sel.add(x.id);
+        const bassSet = ["bas", "elbas", "dakkebas"];  // kun én bas ad gangen
+        if (bassSet.includes(x.id)) bassSet.filter((y) => y !== x.id).forEach((y) => sel.delete(y));
+      }
       drawInst(); preview();
     } }, h("b", { text: x.label }), h("span", { text: sel.has(x.id) ? "Med" : "Fra" }))));
   }

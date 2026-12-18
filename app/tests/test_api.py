@@ -272,7 +272,7 @@ def test_beat_for_vocal(admin, cfg):
     j = wait_job(admin, admin.post(f"/api/projects/{pid}/beat/analyze", headers=H2).json())
     assert j["status"] == "done", j
     b = admin.get(f"/api/projects/{pid}").json()["beat"]
-    assert b["key_label"].startswith("D") and len(b["options"]) == 8 and b["bpm"] == 100, b
+    assert b["key_label"].startswith("D") and len(b["options"]) == 9 and b["bpm"] == 100, b
     assert all("prog" not in o for o in b["options"])
     r = admin.get(f"/api/projects/{pid}/beat/dance/preview.wav")
     assert r.status_code == 200
@@ -281,10 +281,13 @@ def test_beat_for_vocal(admin, cfg):
     assert admin.post(f"/api/projects/{pid}/beat/ukendt/choose", headers=H2).status_code == 404
     # instrumentvalg: eget mix, andet end standard, og mindst ét instrument
     cf = admin.get("/api/config").json()
-    assert {i["id"] for i in cf["instruments"]} >= {"trommer", "flere_trommer", "elbas", "elguitar", "guitar"}
+    assert {i["id"] for i in cf["instruments"]} >= {"trommer", "flere_trommer", "elbas", "elguitar", "guitar", "dakkebas", "beatbox"}
     r1 = admin.get(f"/api/projects/{pid}/beat/rock/preview.wav?inst=trommer,flere_trommer,elbas,elguitar,guitar")
     assert r1.status_code == 200 and r1.content != admin.get(f"/api/projects/{pid}/beat/rock/preview.wav").content
     assert admin.get(f"/api/projects/{pid}/beat/rock/preview.wav?inst=ugyldig").status_code == 400
+    assert [o["id"] for o in b["options"]][-1] == "dakkedak"
+    r2 = admin.get(f"/api/projects/{pid}/beat/dakkedak/preview.wav?inst=trommer,dakkebas,beatbox")
+    assert r2.status_code == 200 and len(r2.content) > 10000
     ch = admin.post(f"/api/projects/{pid}/beat/ballade/choose?inst=guitar,elbas", headers=H2).json()
     assert ch["song_id"] and ch["beat"]["chosen"] == "ballade" and ch["beat"]["inst"] == ["elbas", "guitar"]
     assert "almindelig guitar" in ch["title"].lower() and "elektrisk bas" in ch["title"].lower()

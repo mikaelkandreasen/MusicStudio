@@ -40,8 +40,9 @@ STYLES = {
     "rock": {"label": "Rock", "hint": "Kraftige guitarakkorder og hård trommer"},
     "trap": {"label": "Trap", "hint": "Lange bastoner og hurtige hi-hats"},
     "disco": {"label": "Disco", "hint": "Dansende bas og rytmiske stød"},
+    "dakkedak": {"label": "Dakke dak", "hint": "Bum på hvert slag, dak imellem og hårde rave-stød"},
 }
-ORDER = ["pop", "dance", "hiphop", "ballade", "lofi", "rock", "disco", "trap"]
+ORDER = ["pop", "dance", "hiphop", "ballade", "lofi", "rock", "disco", "trap", "dakkedak"]
 
 
 def chord_name(tonic: int, root: int, q: str) -> str:
@@ -119,7 +120,7 @@ def analyze_vocal(y: np.ndarray, bpm: int) -> dict:
 
 
 def suggestions(an: dict, bpm: int) -> list[dict]:
-    """Otte stilarter, fordelt på de tre akkordrækker, der passer bedst."""
+    """Ni stilarter, fordelt på de tre akkordrækker, der passer bedst."""
     top = an["progressions"][:3]
     out = []
     for i, style in enumerate(ORDER):
@@ -222,7 +223,7 @@ def _notes(prog_chord, tonic: int):
 # ----------------------------------------------------------------- instrumenter, der kan slås til og fra
 INSTRUMENTS = [
     ("trommer", "Trommer"), ("flere_trommer", "Flere trommer"), ("bas", "Synth-bas"), ("elbas", "Elektrisk bas"),
-    ("elguitar", "Elektrisk guitar"), ("guitar", "Almindelig guitar"), ("akkorder", "Akkorder og keys"),
+    ("elguitar", "Elektrisk guitar"), ("guitar", "Almindelig guitar"), ("dakkebas", "Dakke dak-bas"), ("beatbox", "Beatbox"), ("akkorder", "Akkorder og keys"),
 ]
 DEFAULT_INST = ("trommer", "bas", "akkorder")
 _INST_KEYS = {k for k, _ in INSTRUMENTS}
@@ -335,6 +336,80 @@ def tambourine() -> np.ndarray:
     return noise * e * 0.3
 
 
+def bb_kick() -> np.ndarray:
+    """Beatbox-bum: læberne popper, og stemmen falder hurtigt."""
+    n = int(0.2 * SR)
+    t = np.arange(n) / SR
+    f = 52 + 90 * np.exp(-t * 35)
+    y = np.sin(2 * np.pi * np.cumsum(f) / SR) * _env(n, 16)
+    pop = _bp(_RNG.standard_normal(n).astype(np.float32), 300, 1500) * _env(n, 220)
+    return _lp((y + 0.5 * pop).astype(np.float32), 900) * 1.1
+
+
+def bb_snare() -> np.ndarray:
+    """Beatbox-pf: kort pust gennem tæt mund."""
+    n = int(0.16 * SR)
+    t = np.arange(n) / SR
+    noise = _bp(_RNG.standard_normal(n).astype(np.float32), 1800, 7500) * np.minimum(1, t * 800) * _env(n, 28)
+    body = np.sin(2 * np.pi * 210 * t) * _env(n, 45) * 0.3
+    pop = _bp(_RNG.standard_normal(n).astype(np.float32), 700, 2500) * _env(n, 300) * 0.5
+    return (noise + body + pop).astype(np.float32) * 0.8
+
+
+def bb_hat(open_: bool = False) -> np.ndarray:
+    """Beatbox-ts (kort) eller tsss (åben)."""
+    n = int((0.17 if open_ else 0.045) * SR)
+    noise = sosfilt(butter(2, 6500, "highpass", fs=SR, output="sos"), _RNG.standard_normal(n)).astype(np.float32)
+    return noise * np.minimum(1, np.arange(n) / SR * 600) * _env(n, 14 if open_ else 70) * 0.35
+
+
+def bb_click() -> np.ndarray:
+    """Beatbox-k: indadgående klik med tungen."""
+    n = int(0.05 * SR)
+    t = np.arange(n) / SR
+    y = np.sin(2 * np.pi * 1100 * t * (1 + 0.6 * np.exp(-t * 90))) * _env(n, 110)
+    y += _bp(_RNG.standard_normal(n).astype(np.float32), 2500, 4500) * _env(n, 150) * 0.7
+    return y.astype(np.float32) * 0.6
+
+
+def bb_roll(length: float = 0.4) -> np.ndarray:
+    """Læbetrille, brrrr, der falder i tonehøjde."""
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    f = 180 - 70 * t / length
+    saw = 2 * ((np.cumsum(f) / SR) % 1) - 1
+    trill = 0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 32 * t))
+    y = _bp((saw * trill).astype(np.float32), 200, 2200) * np.minimum(1, t * 60) * np.minimum(1, (length - t) * 25)
+    return y.astype(np.float32) * 0.9
+
+
+def bb_wub(length: float = 0.5) -> np.ndarray:
+    """Beatbox-bas: wub-wub med stemmen, hvor filteret åbner og lukker."""
+    n = int(length * SR)
+    t = np.arange(n) / SR
+    f = 62
+    saw = 2 * ((f * t) % 1) - 1
+    out = np.zeros(n, np.float32)
+    seg = n // 8 + 1
+    for i in range(0, n, seg):
+        cut = 250 + 900 * (0.5 + 0.5 * np.sin(2 * np.pi * 4 * (i / SR)))
+        out[i:i + seg] = _lp(saw[i:i + seg].astype(np.float32), cut)
+    return np.tanh(out * 2.0) * np.minimum(1, t * 100) * np.minimum(1, (length - t) * 30) * 0.7
+
+
+def dakke_bass(midi: int, dur: float) -> np.ndarray:
+    """Kort, tung bas, som sidder mellem sparkene."""
+    def mk():
+        n = int(dur * SR)
+        t = np.arange(n) / SR
+        f = 440.0 * 2 ** ((midi - 69) / 12)
+        saw = 2 * ((f * t) % 1) - 1
+        y = _lp(saw.astype(np.float32), 700) + 0.9 * np.sin(2 * np.pi * f * t)
+        y = np.tanh(y * 1.6) * np.minimum(1, t * 300) * np.exp(-t * 6) * np.minimum(1, np.maximum(0, dur - t) * 40)
+        return (y * 0.75).astype(np.float32)
+    return _cached(("db", midi, round(dur, 2)), mk)
+
+
 def _guitar_notes(root: int, q: str) -> list[int]:
     """Åben stemning i guitarens leje (E2 til E4)."""
     r = root - 12
@@ -355,6 +430,7 @@ PATTERNS = {
     "pop": dict(kick=_steps(0, 8), snare=_steps(4, 12), hat=_steps(*range(0, 16, 2)), bass=[0, 8], bass_kind="bass", chord="pad", stab=_steps(0, 6, 8, 14), stab_kind="pluck", swing=0.0),
     "hiphop": dict(kick=_steps(0, 7, 10), snare=_steps(4, 12), hat=_steps(*range(0, 16, 2)), bass=[0, 10], bass_kind="sub", chord="pad", stab=_steps(0, 6), stab_kind="keys", swing=0.18),
     "lofi": dict(kick=_steps(0, 10), snare=_steps(4, 12), hat=_steps(*range(0, 16, 2)), bass=[0, 8], bass_kind="bass", chord="pad", stab=_steps(0, 5, 8, 13), stab_kind="keys", swing=0.2, soft=True),
+    "dakkedak": dict(kick=_steps(0, 4, 8, 12), snare=_steps(), clap=_steps(4, 12), hat=_steps(*range(0, 16, 2)), ohat=_steps(2, 6, 10, 14), bass=[2, 6, 10, 14], bass_kind="bass", chord="pad", stab=_steps(0, 3, 6, 10, 12), stab_kind="saw", swing=0.0),
     "dance": dict(kick=_steps(0, 4, 8, 12), snare=_steps(), clap=_steps(4, 12), hat=_steps(2, 6, 10, 14), ohat=_steps(2, 6, 10, 14), bass=[2, 6, 10, 14], bass_kind="bass", chord="pad", stab=_steps(0, 3, 6, 10), stab_kind="pluck", swing=0.0),
     "ballade": dict(kick=_steps(0), snare=_steps(), hat=_steps(), bass=[0], bass_kind="bass", chord="pad", arp=True, swing=0.0),
     "rock": dict(kick=_steps(0, 8, 10), snare=_steps(4, 12), hat=_steps(*range(0, 16, 2)), bass=[0, 2, 4, 6, 8, 10, 12, 14], bass_kind="bass", chord=None, stab=_steps(0, 8, 12), stab_kind="saw", swing=0.0),
@@ -368,6 +444,7 @@ EG_PAT = {  # (skridt, dæmpet)
     "pop": [(0, False), (3, True), (6, True), (8, False), (11, True), (14, True)],
     "ballade": [(0, False)],
     "dance": [(2, True), (6, True), (10, True), (14, True)],
+    "dakkedak": [(2, True), (6, True), (10, True), (14, True)],
     "disco": [(2, True), (3, True), (6, True), (7, True), (10, True), (11, True), (14, True), (15, True)],
     "hiphop": [(0, False), (7, True), (10, True)],
     "lofi": [(0, False), (8, False)],
@@ -378,6 +455,7 @@ AG_PAT = {  # (skridt, retning)
     "rock": [(0, "d"), (4, "d"), (6, "u"), (8, "d"), (12, "d"), (14, "u")],
     "ballade": "pick",
     "dance": [(0, "d"), (4, "d"), (8, "d"), (12, "d")],
+    "dakkedak": [(0, "d"), (4, "d"), (8, "d"), (12, "d")],
     "disco": [(0, "d"), (2, "u"), (4, "d"), (6, "u"), (8, "d"), (10, "u"), (12, "d"), (14, "u")],
     "hiphop": [(0, "d"), (6, "u"), (8, "d")],
     "lofi": [(0, "d"), (6, "u"), (8, "d"), (14, "u")],
@@ -385,7 +463,7 @@ AG_PAT = {  # (skridt, retning)
 }
 
 
-def _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs, egt, agt, snd) -> None:
+def _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs, egt, agt, snd, dbs, bbx) -> None:
     q = ch[1]
     if "flere_trommer" in inst:
         every4 = (b - 1) % 4 == 0
@@ -400,6 +478,29 @@ def _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs,
         if (b - 1) % 4 == 3:  # tom-fill i sidste slag hver fjerde takt
             for s, f in ((12, 190), (13, 190), (14, 140), (15, 100)):
                 _add(extra, tom(f), at(s), 0.8)
+    if "dakkebas" in inst:
+        midi = root - 12
+        while midi > 43:
+            midi -= 12
+        while midi < 28:
+            midi += 12
+        for s in (2, 6, 10, 14):  # "dak" mellem sparkene
+            _add(dbs, dakke_bass(midi, step * 3.2 / SR), at(s), 0.95)
+    if "beatbox" in inst:
+        four = style in ("dakkedak", "dance", "disco")
+        for s in ((0, 4, 8, 12) if four else (0, 8, 10)):
+            _add(bbx, bb_kick(), at(s), 0.95)
+        for s in (4, 12):
+            _add(bbx, bb_snare(), at(s), 0.9)
+        for s in (2, 6, 10):
+            _add(bbx, bb_hat(), at(s), 0.7)
+        _add(bbx, bb_hat(True), at(14), 0.6)
+        for s in ((7, 15) if not four else (7,)):
+            _add(bbx, bb_click(), at(s), 0.7)
+        if (b - 1) % 4 == 3:
+            _add(bbx, bb_roll(0.4), at(12), 0.8)
+        elif (b - 1) % 4 == 1:
+            _add(bbx, bb_wub(0.55), at(8), 0.7)
     if "elbas" in inst:
         steps = p["bass"] if len(p["bass"]) > 1 else [0]
         if style == "ballade":
@@ -458,6 +559,8 @@ def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float, in
     ebs = np.zeros(n, np.float32)     # elektrisk bas
     egt = np.zeros(n, np.float32)     # elektrisk guitar
     agt = np.zeros(n, np.float32)     # almindelig guitar
+    dbs = np.zeros(n, np.float32)     # dakke dak-bas
+    bbx = np.zeros(n, np.float32)     # beatbox
     soft = 0.6 if p.get("soft") else 1.0
     snd = {"k": kick(), "s": snare(0.4 if style != "lofi" else 0.25), "c": clap(), "h": hat(), "o": hat(True)}
     for b in range(nbars):
@@ -501,9 +604,9 @@ def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float, in
                 voices = [notes[0], notes[1], notes[2]] if p["stab_kind"] != "saw" else [notes[0] - 12, notes[0], notes[2]]
                 for m in voices:
                     _add(harm, tone(m + (12 if p["stab_kind"] == "pluck" else 0), 0.45 if p["stab_kind"] != "saw" else 0.9, p["stab_kind"]), at(s), 0.55)
-        if inst & {"flere_trommer", "elbas", "elguitar", "guitar"}:
-            _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs, egt, agt, snd)
-    mix = 0.9 * drums + 1.0 * bass + 0.8 * harm + 0.65 * extra + 1.0 * ebs + 0.75 * egt + 0.8 * agt
+        if inst & {"flere_trommer", "elbas", "elguitar", "guitar", "dakkebas", "beatbox"}:
+            _extra_layers(style, p, inst, b, ch, root, tonic, at, step, bar, extra, ebs, egt, agt, snd, dbs, bbx)
+    mix = 0.9 * drums + 1.0 * bass + 0.8 * harm + 0.65 * extra + 1.0 * ebs + 0.75 * egt + 0.8 * agt + 1.0 * dbs + 0.95 * bbx
     if p.get("soft"):
         mix = _lp(mix, 4200)
         mix += _lp(_RNG.standard_normal(n).astype(np.float32), 3000) * 0.004  # let støj, som en gammel plade

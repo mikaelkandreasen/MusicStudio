@@ -1,5 +1,44 @@
 # Ændringslog
 
+## 0.9.0 – 18. december 2026
+Stor udgivelse efter et eksternt review. Alt nedenfor er afprøvet med automatiske tests og i Chrome; lyd og Docker kan jeg ikke lytte til eller køre her (se bunden).
+
+Sikkerhed
+- Optagelser, mix, eksport og sangliste kan nu kun åbnes af en valgt profil eller en admin. Før kunne alle på nettet, der kendte et sang-id, hente dem. Enheden bærer profilen i en signeret cookie, så lyd og download virker.
+- Valgfri PIN pr. profil (4 til 6 cifre). Admin sætter og fjerner den under Admin, Profiler. Børn skriver den på et stort tastatur. Forkert PIN tæller, og efter fem forsøg må man vente.
+- Uploads kontrolleres: sange skal kunne læses af ffprobe og højst vare 30 minutter, optagelser skal være almindelig WAV.
+- Beholderen med appen kører uden nye rettigheder og kun med de fire kapabiliteter, entrypoint skal bruge. Backup-beholderen får no-new-privileges.
+- MeTube har stadig ingen login: der står nu en tydelig advarsel i README, compose, Admin, Overblik og ved import.
+- Ny automatisk test af rettigheder: ingen profil, barn A, barn B, karaoke og admin mod de vigtigste kald.
+
+Børn
+- Tre profiltyper: Studie (alt), Let (kun Syng, Lav et beat og Mine sange, store ikoner og få valg) og Kun karaoke.
+- Mikrofontest før første optagelse på en enhed, og en knap Test mikrofonen. Fejlbeskeder om mikrofon og netværk er skrevet på almindeligt dansk.
+- Autosave: optagelsen gemmes i browseren, mens man synger. Hvis siden lukkes eller strømmen går, tilbydes optagelsen på forsiden og på optagesiden.
+- Hør lidt: ved hver stemme kan man høre otte sekunder med ét tryk, før man vælger.
+- Stemmer: Let-profiler ser tre stemmer side om side (Min stemme, Popstjerne, Robot). Alle ser en kort tekst om, at alle stemmer er gode.
+- Favoritter (hjerte) og Seneste pr. profil, på sangvalget og på forsiden. Automatiske omslag til sangene i SAEM-farver.
+
+Familie
+- Familiealbum med alle gemte sange og store afspilningsknapper.
+- Sanggave: send en sang til et familiemedlem med en hilsen. Den vises på modtagerens forside.
+- Fortsæt på en andens sang: du får en kopi, originalen ændres ikke.
+- Versioner: gem lyden som en version, hør den igen og gendan indstillingerne (stemme, musik, lydstyrke).
+- Eksporten indeholder nu mappen Stems med stemmen og musikken hver for sig.
+
+Drift
+- Admin, Overblik viser nøgletal for de seneste 30 dage (optagelser, gemte sange, stemmer lavet, fejlede, gennemsnitstid) og en knap Kontrollér seneste backup (arkivet kan læses, og mapperne er der).
+- Valgfri automatisk sletning af gamle kladder: `DRAFT_CLEANUP_DAYS` (0 = slået fra). Gemte sange røres aldrig.
+- Slet en profil sammen med alle dens optagelser (med bekræftelse).
+- Ny fane Lydtest: lytteliste pr. version og et demobeat pr. stil og instrumentvalg. Nye lydmålinger i testene (ingen NaN, klipning, tavshed). De fandt et forskudt nulpunkt i elbas og guitar, som er rettet.
+- Ny fane Backlog: de ting, vi ikke bygger nu, med en enkel tilføjelse og en knap, der henter listen som en .md-fil til Claude.
+- Ny fane Data: hvor data ligger, hvem der kan se hvad, og hvordan man sletter.
+- Ny side Om Music Studio (link i bunden): hvem der har lavet det, version og licenser.
+- Musik-note om privat brug i README og ved import.
+- Rettet: enkelte sider viste teksten null, når man så andres sange.
+
+Ikke afprøvet her: Docker-build, GitHub Actions, Dockhand, MeTube, rettigheder i beholderen med de nye kapabiliteter (hvis appen ikke starter, så fjern linjerne cap_drop og cap_add i compose-filen og skriv til mig), og selve lyden.
+
 ## 0.8.0 – 18. december 2026
 - Ny stil i beat-generatoren: Dakke dak, med bum på hvert slag, klap på 2 og 4, åbne hi-hats og hårde rave-stød.
 - Nye instrumenter, som kan slås til og fra: Dakke dak-bas (kort og tung bas mellem sparkene, bum-dak-bum-dak) og Beatbox (bum, pf, ts, klik, læbetrille og wub-bas). Dakke dak-bas, Synth-bas og Elektrisk bas afløser hinanden, så der kun spiller én bas ad gangen.

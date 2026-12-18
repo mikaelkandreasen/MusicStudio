@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, auth, beats, config, csvmeta, keydetect, music, presets, render, songs
+from . import audio, auth, beats, config, csvmeta, extras, keydetect, music, presets, render, songs
 from .jobs import Jobs
 from .store import PROFILE_COLORS, Store, new_id, now, safe_filename
 
@@ -37,6 +37,12 @@ class ProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=24)
     color: Optional[str] = None
     karaoke: Optional[bool] = None
+    kind: Optional[str] = None
+    pin: Optional[str] = None
+
+
+class PinIn(BaseModel):
+    pin: Optional[str] = None
 
 
 class SongPatch(BaseModel):
@@ -90,6 +96,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     cfg = cfg or config.load()
     store = Store(cfg)
     sessions = auth.Sessions(auth.load_secret(cfg.state), cfg.session_hours)
+    profile_sessions = auth.ProfileSessions(auth.load_secret(cfg.state))
     limiter = auth.RateLimit(5, 300)
     jobs = Jobs(workers=2)
 
@@ -149,8 +156,29 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             raise HTTPException(401, "Log ind som admin for at gøre det her")
         return u
 
+    def cookie_profile(request: Request) -> Optional[dict]:
+        return store.get_profile(profile_sessions.read(request.cookies.get(auth.PROFILE_COOKIE)))
+
     def me_profile(request: Request) -> Optional[dict]:
-        return store.get_profile(request.headers.get("x-profile"))
+        """Profilen bag forespørgslen. En profil med PIN kan kun bruges, hvis enheden har låst den op (signeret cookie)."""
+        cp = cookie_profile(request)
+        hp = store.get_profile(request.headers.get("x-profile"))
+        if hp and (not hp.get("pin") or (cp and cp["id"] == hp["id"])):
+            return hp
+        return cp
+
+    def need_profile(request: Request) -> Optional[dict]:
+        """Læsning af optagelser, mix og eksport kræver en valgt profil eller admin."""
+        if admin_user(request):
+            return None
+        p = me_profile(request)
+        if not p:
+            raise HTTPException(401, "Vælg en profil først")
+        return p
+
+    def profile_public(p: dict) -> dict:
+        kind = p.get("kind") or ("karaoke" if p.get("karaoke") else "studio")
+        return {"id": p["id"], "name": p["name"], "color": p["color"], "kind": kind, "karaoke": kind == "karaoke", "locked": bool(p.get("pin"))}
 
     def actor(request: Request) -> str:
         if admin_user(request):
@@ -202,6 +230,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "title": pr.get("title") or (s["title"] if s else "Sang"), "created": pr["created"], "updated": pr["updated"], "saved": pr.get("saved", False),
             "preset": pr.get("preset"), "music": pr.get("music", "original"), "overrides": pr.get("overrides", {}), "backing_gain": pr.get("backing_gain", 0.8), "vocal_gain": pr.get("vocal_gain", 1.0),
             "takes": [{k: t[k] for k in ("id", "track", "label", "created", "duration", "kept", "mic")} for t in pr.get("takes", [])],
+            "gift": pr.get("gift"), "forked_from": pr.get("forked_from"), "versions": len(pr.get("versions", [])),
             "status": status_of(pr), "render": ({"preset": rd["preset"], "at": rd["at"]} if rd else None),
             "beat": ({k: v for k, v in pr["beat"].items() if k != "prog"} | {"options": [{k: v for k, v in o.items() if k != "prog"} for o in pr["beat"].get("options", [])]} if pr.get("beat") else None),
         }
@@ -224,7 +253,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "types": songs.TYPES,
             "admin": bool(admin_user(request)),
             "metube_url": cfg.metube_url if admin_user(request) else "",
-            "profiles": [{"id": p["id"], "name": p["name"], "color": p["color"], "karaoke": bool(p.get("karaoke"))} for p in store.profiles()],
+            "profiles": [profile_public(p) for p in store.profiles()],
         }
 
     @app.get("/api/songs")
@@ -358,7 +387,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
     @app.get("/api/me")
     def me(request: Request):
         u = admin_user(request)
-        return {"admin": bool(u), "user": u}
+        p = cookie_profile(request)
+        return {"admin": bool(u), "user": u, "profile": profile_public(p) if p else None}
 
     @app.post("/api/admin/login")
     def login(body: LoginIn, request: Request, response: Response):
@@ -399,32 +429,78 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return {"ok": True}
 
     # ------------------------------------------------------------------ admin: profiler
+    def _kind_of(body: ProfileIn):
+        if body.kind is not None and body.kind not in ("studio", "let", "karaoke"):
+            raise HTTPException(400, "Ukendt profiltype")
+        if body.pin:
+            prob = auth.pin_problem(body.pin)
+            if prob:
+                raise HTTPException(400, prob)
+        return body.kind
+
     @app.post("/api/admin/profiles")
     def add_profile(body: ProfileIn, request: Request):
         need_admin(request)
         if len(store.profiles()) >= 12:
             raise HTTPException(400, "Der kan højst være 12 profiler")
-        p = store.add_profile(body.name, body.color or "", bool(body.karaoke))
+        kind = _kind_of(body) or ("karaoke" if body.karaoke else "studio")
+        p = store.add_profile(body.name, body.color or "", kind)
+        if body.pin:
+            store.update_profile(p["id"], pin=body.pin)
         store.audit("admin", "profil oprettet", p["id"], ip_of(request))
-        return p
+        return profile_public(store.get_profile(p["id"]))
 
     @app.patch("/api/admin/profiles/{pid}")
     def edit_profile(pid: str, body: ProfileIn, request: Request):
         need_admin(request)
-        p = store.update_profile(pid, name=body.name, color=body.color, karaoke=body.karaoke)
+        kind = _kind_of(body)
+        p = store.update_profile(pid, name=body.name, color=body.color, karaoke=body.karaoke, kind=kind, pin=body.pin)
         if not p:
             raise HTTPException(404, "Profilen findes ikke")
-        store.audit("admin", "profil ændret", pid, ip_of(request))
-        return p
+        store.audit("admin", "profil ændret" + (" (PIN ændret)" if body.pin is not None else ""), pid, ip_of(request))
+        return profile_public(p)
 
     @app.delete("/api/admin/profiles/{pid}")
-    def del_profile(pid: str, request: Request):
+    def del_profile(pid: str, request: Request, purge: int = 0):
         need_admin(request)
-        n = sum(1 for pr in store.projects.values() if pr["owner"] == pid)
-        if n:
-            raise HTTPException(409, f"Profilen har {n} sange. Slet eller behold dem først")
+        mine = [k for k, pr in store.projects.items() if pr["owner"] == pid]
+        if mine and not purge:
+            raise HTTPException(409, f"Profilen har {len(mine)} sange. Slet eller behold dem først")
+        prof_rec = store.get_profile(pid)
+        for k in mine:
+            store.delete_project(k)
+        if prof_rec and purge:
+            shutil.rmtree(cfg.exports / safe_filename(prof_rec["name"]), ignore_errors=True)
         store.delete_profile(pid)
-        store.audit("admin", "profil slettet", pid, ip_of(request))
+        store.audit("admin", f"profil slettet" + (f" med {len(mine)} sange" if mine else ""), pid, ip_of(request))
+        return {"ok": True, "deleted_projects": len(mine)}
+
+    # ------------------------------------------------------------------ profil: valg og lås op
+    pin_limit = auth.RateLimit(5, 300)
+
+    def set_profile_cookie(resp: Response, pid: str) -> None:
+        resp.set_cookie(auth.PROFILE_COOKIE, profile_sessions.make(pid), max_age=60 * 86400, httponly=True, secure=cfg.cookie_secure, samesite="lax", path="/")
+
+    @app.post("/api/profiles/{pid}/select")
+    def select_profile(pid: str, body: PinIn, request: Request, response: Response):
+        p = store.get_profile(pid)
+        if not p:
+            raise HTTPException(404, "Profilen findes ikke")
+        if p.get("pin") and not admin_user(request):
+            key = f"{ip_of(request)}|{pid}"
+            if pin_limit.blocked(key):
+                raise HTTPException(429, "For mange forsøg. Vent et par minutter")
+            if not body.pin or not auth.verify_password(body.pin, p["pin"]):
+                pin_limit.fail(key)
+                store.audit(pid, "forkert PIN", "", ip_of(request))
+                raise HTTPException(403, "Forkert PIN")
+            pin_limit.clear(key)
+        set_profile_cookie(response, pid)
+        return profile_public(p)
+
+    @app.post("/api/profiles/leave")
+    def leave_profile(response: Response):
+        response.delete_cookie(auth.PROFILE_COOKIE, path="/")
         return {"ok": True}
 
     # ------------------------------------------------------------------ admin: sange
@@ -654,6 +730,10 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "import_dir_files": sum(1 for p in cfg.import_dir.rglob("*") if p.is_file()),
             "cleanup": {"hours": cfg.import_cleanup_hours, **CLEAN_STATE},
             "backup_pending": (cfg.state / "backup.now").exists(),
+            "backup_check": store.db.get("backup_check"),
+            "kpi": extras.kpi(store),
+            "drafts": {"days": cfg.draft_cleanup_days, "old": sum(1 for p in store.projects.values() if not p.get("saved") and cfg.draft_cleanup_days and p.get("updated", 0) < time.time() - cfg.draft_cleanup_days * 86400)},
+            "metube_url": cfg.metube_url,
             "errors": [e for e in store.read_audit(200) if "fejl" in e.get("action", "").lower()][-5:],
         }
 
@@ -677,7 +757,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ projekter
     @app.get("/api/projects")
-    def list_projects(owner: str = ""):
+    def list_projects(request: Request, owner: str = ""):
+        need_profile(request)
         res = [pr for pr in store.projects.values() if (not owner or pr["owner"] == owner)]
         res.sort(key=lambda p: -p["updated"])
         return {"projects": [project_view(p) for p in res]}
@@ -697,6 +778,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             "original": "daempet" if body.original == "daempet" else "med", "preset": presets.DEFAULT_PRESET, "overrides": {}, "backing_gain": 0.8, "vocal_gain": 1.0, "takes": [], "render": None,
         }
         store.save_project(pr)
+        extras.touch_recent(store, p, s["id"])
         return project_view(pr)
 
 
@@ -786,7 +868,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return jobs.submit("beat", pid, work)
 
     @app.get("/api/projects/{pid}/beat/{style}/preview.wav")
-    def beat_preview(pid: str, style: str, inst: str = ""):
+    def beat_preview(pid: str, style: str, request: Request, inst: str = ""):
+        need_profile(request)
         pr = project_or_404(pid)
         it = inst_of(inst)
         if not beat_vocal(pid).exists():
@@ -835,7 +918,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return project_view(pr)
 
     @app.get("/api/projects/{pid}")
-    def get_project(pid: str):
+    def get_project(pid: str, request: Request):
+        need_profile(request)
         return project_view(project_or_404(pid))
 
     @app.patch("/api/projects/{pid}")
@@ -891,6 +975,9 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         except Exception:
             dst.unlink(missing_ok=True)
             raise HTTPException(400, "Optagelsen kunne ikke læses som lyd")
+        if info.format != "WAV" or not 8000 <= info.samplerate <= 96000 or not 1 <= info.channels <= 2:
+            dst.unlink(missing_ok=True)
+            raise HTTPException(400, "Optagelsen skal være en almindelig WAV-fil (mono eller stereo)")
         if info.duration < 0.5:
             dst.unlink(missing_ok=True)
             raise HTTPException(400, "Optagelsen er for kort")
@@ -940,7 +1027,8 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return project_view(pr)
 
     @app.get("/api/projects/{pid}/takes/{tid}.wav")
-    def take_audio(pid: str, tid: str):
+    def take_audio(pid: str, tid: str, request: Request):
+        need_profile(request)
         pr = project_or_404(pid)
         t = next((t for t in pr["takes"] if t["id"] == tid), None)
         if not t:
@@ -962,6 +1050,16 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         vg = body.vocal_gain if body.vocal_gain is not None else pr.get("vocal_gain", 1.0)
 
         def work(progress):
+            t_start = time.time()
+            try:
+                res = work_inner(progress)
+            except Exception:
+                extras.metric(store, False, time.time() - t_start)
+                raise
+            extras.metric(store, True, time.time() - t_start)
+            return res
+
+        def work_inner(progress):
             with store.lock:
                 cur = store.projects.get(pid)
                 if not cur:
@@ -1022,12 +1120,14 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         return safe_filename(f"{pr.get('title') or 'Sang'} - {owner['name'] if owner else ''}".strip(" -")) + ext
 
     @app.get("/api/projects/{pid}/mix.wav")
-    def mix_wav(pid: str, download: int = 0):
+    def mix_wav(pid: str, request: Request, download: int = 0):
+        need_profile(request)
         pr = project_or_404(pid)
         return FileResponse(mix_path(pid), media_type="audio/wav", filename=dl_name(pr, ".wav") if download else None, content_disposition_type="attachment" if download else "inline")
 
     @app.get("/api/projects/{pid}/mix.mp3")
-    def mix_mp3(pid: str, download: int = 0):
+    def mix_mp3(pid: str, request: Request, download: int = 0):
+        need_profile(request)
         pr = project_or_404(pid)
         w = mix_path(pid)
         m = store.rec_dir(pid) / "mix.mp3"
@@ -1063,10 +1163,50 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
             if fxs:
                 shutil.copy2(fxs[0], target / f"Stemme {i} (med effekt).wav")
                 names.append(f"Stemme {i} (med effekt).wav")
+        names += build_stems(pr, rd, target)
         return names
 
+    def build_stems(pr: dict, rd: Path, target: Path) -> list[str]:
+        """Stemme og musik som hver sin fil, så de kan blandes om i et andet program."""
+        import numpy as np
+
+        out = []
+        (target / "Stems").mkdir(exist_ok=True)
+        vg = float(pr.get("vocal_gain", 1.0))
+        vocal = None
+        for t in [t for t in pr["takes"] if t.get("kept", True)]:
+            fxs = sorted((rd / "fx").glob(f"{t['id']}_*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if not fxs:
+                continue
+            v, sr = audio.read_wav(fxs[0])
+            v = audio.resample(v, sr, audio.SR)
+            v = np.repeat(v, 2, axis=1) if v.shape[1] == 1 else v[:, :2]
+            if vocal is None:
+                vocal = np.zeros_like(v)
+            if len(v) > len(vocal):
+                vocal = np.pad(vocal, ((0, len(v) - len(vocal)), (0, 0)))
+            vocal[: len(v)] += v * vg
+        if vocal is not None:
+            pk = float(np.max(np.abs(vocal))) or 1.0
+            audio.write_wav(target / "Stems" / "Stemme (med effekt).wav", vocal * (0.97 / pk if pk > 0.97 else 1.0), audio.SR)
+            out.append("Stems/Stemme (med effekt).wav")
+        quiet = pr.get("original") == "daempet"
+        music_id = pr.get("music", "original")
+        cache = rd / f"music_{music_id}{'_q' if quiet else ''}.wav"
+        src = cache if music_id != "original" and cache.exists() else (novocal_path(pr["song_id"]) if quiet and pr["song_id"] in store.songs else store.song_dir(pr["song_id"]) / "backing.wav")
+        if src and Path(src).exists():
+            b, sr = audio.read_wav(Path(src))
+            b = audio.resample(b, sr, audio.SR)
+            b = np.repeat(b, 2, axis=1) if b.shape[1] == 1 else b[:, :2]
+            b = b * float(pr.get("backing_gain", 0.8))
+            pk = float(np.max(np.abs(b))) or 1.0
+            audio.write_wav(target / "Stems" / "Musik.wav", b * (0.97 / pk if pk > 0.97 else 1.0), audio.SR)
+            out.append("Stems/Musik.wav")
+        return out
+
     @app.get("/api/projects/{pid}/export.zip")
-    def export_zip(pid: str, bg: BackgroundTasks):
+    def export_zip(pid: str, bg: BackgroundTasks, request: Request):
+        need_profile(request)
         pr = project_or_404(pid)
         mix_path(pid)
         tmpd = Path(tempfile.mkdtemp(prefix="export-", dir=cfg.exports))
@@ -1092,6 +1232,14 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         build_export(pr, folder)
         store.audit(actor(request), "sang gemt", pid, ip_of(request))
         return project_view(pr)
+
+    # ------------------------------------------------------------------ tillæg (v0.9)
+    from types import SimpleNamespace
+    extras.register(app, SimpleNamespace(
+        store=store, cfg=cfg, jobs=jobs, me_profile=me_profile, need_profile=need_profile, need_admin=need_admin, need_owner=need_owner,
+        project_or_404=project_or_404, project_view=project_view, mix_path=mix_path, actor=actor, ip_of=ip_of,
+    ))
+    extras.start_draft_cleanup(store, cfg)
 
     # ------------------------------------------------------------------ statiske filer
     app.mount("/", StaticFiles(directory=cfg.static_dir, html=True), name="static")

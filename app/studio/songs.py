@@ -66,6 +66,9 @@ def _unique(dirp: Path, name: str, own: Path | None = None) -> str:
     return f"{stem} ({i}){ext}"
 
 
+MAX_SONG_SECONDS = 30 * 60
+
+
 def import_file(store: Store, src: Path, title: str | None = None, artist: str | None = None, move: bool = False, original_name: str | None = None) -> dict:
     ext = src.suffix.lower() if not original_name else Path(original_name).suffix.lower()
     if ext not in EXTS:
@@ -82,6 +85,8 @@ def import_file(store: Store, src: Path, title: str | None = None, artist: str |
         info = audio.probe(tmp_media)
         if not info["has_audio"] or info["duration"] < 3:
             raise ValueError("Filen har ingen lyd eller er for kort")
+        if info["duration"] > MAX_SONG_SECONDS:
+            raise ValueError(f"Filen er længere end {MAX_SONG_SECONDS // 60} minutter")
         audio.extract_backing(tmp_media, d / "backing.wav")
         key = keydetect.detect_key(d / "backing.wav")
         stem = Path(original_name or src.name).stem

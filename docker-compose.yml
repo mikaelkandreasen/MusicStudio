@@ -18,6 +18,13 @@ services:
       AUTO_IMPORT_MINUTES: ${AUTO_IMPORT_MINUTES:-5}
       METUBE_URL: ${METUBE_URL:-}
       IMPORT_CLEANUP_HOURS: ${IMPORT_CLEANUP_HOURS:-0}
+      DRAFT_CLEANUP_DAYS: ${DRAFT_CLEANUP_DAYS:-0}
+    # Hærdning: ingen nye rettigheder, og kun de fire kapabiliteter, som entrypoint.sh skal bruge til at
+    # gøre datamappen skrivbar og skifte til brugeren studio (uid 10001). Appen kører derefter helt uden.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID]
     volumes:
       - ${DATA_DIR:-/srv/music-studio}:/data
       # Valgfri mappe med sange (kun læseadgang). Sæt IMPORT_DIR til en mappe på nuc14,
@@ -53,6 +60,8 @@ services:
     networks: [studio]
 
   # Valgfri: MeTube henter karaokevideoer fra nettet til importmappen, og studiet henter dem selv derfra.
+  # ADVARSEL: MeTube har ikke login. Hold den på hjemmenetværket. Læg den aldrig bag Cloudflare Tunnel,
+  # Tailscale Funnel eller en åben port uden login foran.
   # Slå til ved at sætte COMPOSE_PROFILES=metube (og METUBE_URL, så der kommer et link under Admin, Sange).
   metube:
     profiles: ["metube"]
@@ -79,6 +88,8 @@ services:
       BACKUP_KEEP: ${BACKUP_KEEP:-7}
       BACKUP_REMOTE: ${BACKUP_REMOTE:-}
       BACKUP_ON_START: ${BACKUP_ON_START:-0}
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ${DATA_DIR:-/srv/music-studio}:/data
       - ${RCLONE_CONF:-./backup/rclone.conf.empty}:/config/rclone.conf:ro

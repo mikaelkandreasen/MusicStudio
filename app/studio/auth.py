@@ -12,6 +12,7 @@ from pathlib import Path
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 COOKIE = "studio_admin"
+PROFILE_COOKIE = "studio_profile"
 _WEAK = {"", "change-me", "changeme", "password", "admin", "12345678", "kodeord"}
 
 
@@ -65,6 +66,31 @@ class Sessions:
             return self.ser.loads(token, max_age=self.max_age).get("u")
         except (BadSignature, SignatureExpired):
             return None
+
+
+class ProfileSessions:
+    """Signeret cookie, der binder en enhed til én profil. Bruges også af lyd-elementer, som ikke kan sende headere."""
+
+    def __init__(self, secret: str, days: int = 60):
+        self.ser = URLSafeTimedSerializer(secret, salt="studio-profile")
+        self.max_age = days * 86400
+
+    def make(self, pid: str) -> str:
+        return self.ser.dumps({"p": pid})
+
+    def read(self, token: str | None) -> str | None:
+        if not token:
+            return None
+        try:
+            return self.ser.loads(token, max_age=self.max_age).get("p")
+        except (BadSignature, SignatureExpired):
+            return None
+
+
+def pin_problem(pin: str | None) -> str | None:
+    if not pin or not pin.isdigit() or not 4 <= len(pin) <= 6:
+        return "PIN skal være 4 til 6 cifre"
+    return None
 
 
 class RateLimit:

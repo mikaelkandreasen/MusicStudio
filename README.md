@@ -49,15 +49,27 @@ STUDIO_DATA=./devdata ADMIN_PASSWORD=et-langt-kodeord COOKIE_SECURE=0 uvicorn st
 Kræver ffmpeg. Test: `pytest tests`. Mikrofon virker kun på `localhost` eller https.
 
 ## Sikkerhed kort
-Admin-login med scrypt-hash, begrænsning af loginforsøg, signeret cookie (HttpOnly, Secure, SameSite), header- og oprindelseskontrol på alle ændringer, CSP, `noindex`. Børneprofiler har ingen kode. Auditlog uden persondata (kun profil-id'er). Ingen sletning sker uden bekræftelse, og sange, der bruges af optagelser, kan ikke slettes.
+Admin-login med scrypt-hash, begrænsning af loginforsøg, signeret cookie (HttpOnly, Secure, SameSite), header- og oprindelseskontrol på alle ændringer, CSP, `noindex`. Børneprofiler er uden kode som standard; en admin kan give en profil en PIN (4 til 6 cifre). Optagelser, mix og eksport kan kun åbnes af en valgt profil eller admin, og kun ejeren eller en admin kan ændre dem. Appens beholder kører uden nye rettigheder og med få kapabiliteter. Auditlog uden persondata (kun profil-id'er). Ingen sletning sker uden bekræftelse, og sange, der bruges af optagelser, kan ikke slettes.
+
+**MeTube har ingen login.** Hold den på hjemmenetværket. Læg den aldrig bag Cloudflare Tunnel, Tailscale Funnel eller en åben port uden login foran.
+
+## Data og privatliv
+Alt ligger på serveren i `DATA_DIR`: `samples` (sange), `recordings` (optagelser), `projects` (sangenes indstillinger), `exports` (gemte sange), `backups` og `state` (profiler, log). Alle på hjemmenetværket, der vælger en profil, kan lytte til alle sange. Intet forlader huset, medmindre du slår Jottacloud-backup til. Der er ingen statistik eller eksterne skrifttyper, og kun to cookies: admin-login og valg af profil. En profil slettes med alle sine optagelser under Admin, Profiler. `DRAFT_CLEANUP_DAYS` sletter automatisk kladder, som ikke er gemt (0 = slået fra). Sikkerhedskopier indeholder også slettede optagelser, indtil de er rodet ud (de nyeste 7 gemmes). Se også Admin, Data.
+
+## Musik og rettigheder
+Musik og videoer i studiet er til privat brug i hjemmet. Den, der lægger dem ind, har ansvaret for, at det må bruges sådan. Del ikke færdige sange offentligt, hvis de bygger på andres musik.
+
+## Profiltyper
+Studie (alt), Let (kun Syng, Lav et beat og Mine sange, med store ikoner og få valg) og Kun karaoke. Sættes under Admin, Profiler.
+
+## Test og kvalitet
+`pytest tests` kører API-tests, en rettighedsmatrix (ingen, barn A, barn B, karaoke, admin) og lydmålinger for alle beat-stilarter og instrumenter. Lydmålinger erstatter ikke at lytte: brug Admin, Lydtest efter hver ny version.
 
 ## Musikvideoer med sangstemme
 Læg en musikvideo ind som en hvilken som helst sang. På optagesiden vælger man Med original (man hører sangeren og synger med) eller Kun musik (sangstemmen dæmpes automatisk). Lydfiler, der allerede er uden stemme (fx fra karaoke-mappen), bruges med Med original.
 
 ## Lav et beat
-På siden med forslag kan du slå instrumenter til og fra: trommer, flere trommer, synth-bas, elektrisk bas, elektrisk guitar, almindelig guitar og akkorder.
- til en stemme
-På forsiden: Lav et beat. Vælg tempo, syng til klikket, og tryk Stop. Studiet finder tonearten ud fra stemmen og foreslår otte beats i samme toneart og tempo. Hør dem sammen med stemmen, og tryk Brug det her beat. Beatet bliver en sang, og stemme og musik kan ændres som sædvanligt.
+På forsiden: Lav et beat. Vælg tempo, syng til klikket, og tryk Stop. Studiet finder tonearten ud fra stemmen og foreslår ni beats i samme toneart og tempo. På siden med forslag kan du slå instrumenter til og fra: trommer, flere trommer, synth-bas, elektrisk bas, elektrisk guitar, almindelig guitar, dakke dak-bas, beatbox og akkorder. Hør dem sammen med stemmen, og tryk Brug det her beat. Beatet bliver en sang, og stemme og musik kan ændres som sædvanligt.
 
 ## Mapper, genre og søgning
 På sangvalget kan man søge, sortere (titel, kunstner, genre, nyeste) og filtrere på genre og mappe. Mapper laves og bruges kun af en admin (knappen Mapper ved en sang); profiler kan se og filtrere på dem. Genre og type (karaoke, original, cover, lyrics) sættes af en admin under Admin, Sange, eller med CSV. Knapperne Farve og Fuld skærm sidder i toppen.

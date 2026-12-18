@@ -54,7 +54,7 @@ function confirmBox(text, yes = "Ja, slet", danger = true) {
   });
 }
 function onLeave(fn) { S.cleanup.push(fn); }
-function setPage(...nodes) { $app.replaceChildren(...nodes); window.scrollTo(0, 0); }
+function setPage(...nodes) { $app.replaceChildren(...nodes.filter((x) => x != null && x !== false)); window.scrollTo(0, 0); }
 function back(href, text = "Tilbage") { return h("p", {}, h("a", { href }, "← " + text)); }
 async function pollJob(id, onProgress) {
   for (;;) {
@@ -66,12 +66,34 @@ async function pollJob(id, onProgress) {
   }
 }
 
+function friendly(e) {
+  const m = (e && e.message) || String(e || ""), n = e && e.name;
+  if (n === "NotAllowedError") return "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad.";
+  if (n === "NotFoundError") return "Der er ingen mikrofon. Tjek, at den sidder i, og prøv igen.";
+  if (n === "NotReadableError") return "Mikrofonen bruges af et andet program. Luk det, og prøv igen.";
+  if (n === "OverconstrainedError") return "Den valgte mikrofon findes ikke mere. Bed en admin vælge en anden under Admin, Mikrofon.";
+  if (n === "SecurityError") return "Browseren vil kun optage på en sikker adresse (https).";
+  if (e && e.status === 401) return "Vælg din profil igen. Tryk på Skift profil.";
+  if (e && e.status === 413) return "Filen er for stor.";
+  if (e && e.status === 429) return "Prøv igen om et par minutter.";
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Studiet svarer ikke. Tjek netværket og prøv igen.";
+  return m || "Noget gik galt. Prøv igen.";
+}
+
 /* ---------- start ---------- */
 async function loadConfig() {
   S.cfg = await api("/config");
   S.admin = S.cfg.admin;
   const id = LS.get("profile", null);
   S.profile = S.cfg.profiles.find((p) => p.id === id) || null;
+  if (S.profile) {
+    // Lyd og download kan ikke sende headere, så enheden bærer profilen i en signeret cookie
+    const me = await api("/me").catch(() => null);
+    if (!me || !me.profile || me.profile.id !== S.profile.id) {
+      if (S.profile.locked && !S.admin) { S.profile = null; LS.set("profile", null); }
+      else await api(`/profiles/${S.profile.id}/select`, { method: "POST", json: {} }).catch(() => {});
+    }
+  }
   renderTop();
 }
 function renderTop() {
@@ -81,11 +103,11 @@ function renderTop() {
   document.getElementById("adminlink").textContent = S.admin ? "Admin (logget ind)" : "Admin";
   document.getElementById("logout").hidden = !S.admin;
   const foot = document.getElementById("foot");
-  if (foot && S.cfg) foot.replaceChildren("Familiens musikstudie · version " + S.cfg.version, ...(S.admin ? [" · ", h("a", { href: "#/admin/om" }, "Ændringslog")] : []));
+  if (foot && S.cfg) foot.replaceChildren("Familiens musikstudie · version " + S.cfg.version, " · ", h("a", { href: "#/om" }, "Om Music Studio"), ...(S.admin ? [" · ", h("a", { href: "#/admin/om" }, "Ændringslog")] : []));
 }
 async function adminLogout() { await api("/admin/logout", { method: "POST" }); S.cfg = null; location.hash = "#/home"; await loadConfig(); renderTop(); toast("Du er logget ud af admin"); }
 document.getElementById("logout").addEventListener("click", adminLogout);
-document.getElementById("switch").addEventListener("click", () => { S.profile = null; LS.set("profile", null); renderTop(); location.hash = "#/"; });
+document.getElementById("switch").addEventListener("click", async () => { await api("/profiles/leave", { method: "POST" }).catch(() => {}); S.profile = null; LS.set("profile", null); renderTop(); location.hash = "#/"; });
 
 const routes = [];
 function route(re, fn) { routes.push([re, fn]); }
@@ -94,17 +116,19 @@ async function router() {
   const path = location.hash.replace(/^#/, "") || "/";
   try {
     if (!S.cfg) await loadConfig();
-    const needProfile = !path.startsWith("/admin");
+    const needProfile = !/^\/(admin|om)/.test(path);
     if (needProfile && !S.profile && path !== "/") { location.hash = "#/"; return; }
     // karaokeprofil: kun sangvalg og syng med
-    if (S.profile && S.profile.karaoke && !/^\/(songs\/sing|sing\/[\w-]+|admin.*)?$/.test(path)) { location.hash = "#/songs/sing"; return; }
+    const kind = S.profile && S.profile.kind;
+    if (kind === "karaoke" && !/^\/(songs\/sing|sing\/[\w-]+|om|admin.*)?$/.test(path)) { location.hash = "#/songs/sing"; return; }
+    if (kind === "let" && !/^\/(home|songs\/record|record\/[\w-]+|beat|beat\/[\w-]+|mine\/play|project\/[\w-]+|album|om|admin.*)?$/.test(path)) { location.hash = "#/home"; return; }
     for (const [re, fn] of routes) {
       const m = path.match(re);
       if (m) { await fn(...m.slice(1).map(decodeURIComponent)); $app.focus({ preventScroll: true }); return; }
     }
     location.hash = "#/";
   } catch (e) {
-    setPage(h("h1", { text: "Det gik ikke helt som det skulle" }), h("p", { class: "lead", text: e.message }), h("p", {}, h("a", { class: "btn primary", href: "#/" }, "Til forsiden")));
+    setPage(h("h1", { text: "Det gik ikke helt som det skulle" }), h("p", { class: "lead", text: friendly(e) }), h("p", {}, h("a", { class: "btn primary", href: "#/" }, "Til forsiden")));
   }
 }
 window.addEventListener("hashchange", router);
@@ -130,31 +154,39 @@ route(/^\/$/, async () => {
       h("p", { class: "eyebrow" }, "Familiens musikstudie"),
       h("h1", { text: "Hvem synger i dag?" }),
       ps.length
-        ? h("div", { class: "profiles" }, ps.map((p) => h("button", { class: "profile", onclick: () => { S.profile = p; LS.set("profile", p.id); renderTop(); location.hash = p.karaoke ? "#/songs/sing" : "#/home"; } }, dot(p.color), p.name, p.karaoke ? h("span", { class: "tag", style: "margin-left:auto" }, "Karaoke") : null)))
+        ? h("div", { class: "profiles" }, ps.map((p) => profileButton(p)))
         : h("div", { class: "hint" }, "Der er ingen profiler endnu. En admin opretter dem under ", h("a", { href: "#/admin" }, "Admin"), "."),
     );
     return;
   }
-  location.hash = S.profile.karaoke ? "#/songs/sing" : "#/home";
+  location.hash = S.profile.kind === "karaoke" ? "#/songs/sing" : "#/home";
 });
 
 route(/^\/home$/, async () => {
+  const kind = S.profile.kind || "studio";
   const tile = (n, title, text, href) => h("a", { class: "tile", href }, h("div", { class: "n" }, n), h("h2", { text: title }), h("p", { text }));
-  setPage(
-    h("p", { class: "eyebrow" }, "Hej " + S.profile.name),
-    h("h1", { text: "Hvad vil du lave?" }),
-    h("div", { class: "tiles" },
-      tile("1", "Optag en sang", "Vælg en sang og syng. Bagefter vælger du en stemme.", "#/songs/record"),
-      tile("2", "Auto-Tune", "Gør en optagelse til robot, popstjerne eller alien.", "#/mine/tune"),
-      tile("3", "Syng med", "Syng med på sangen og se teksten. Uden optagelse.", "#/songs/sing"),
-      tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play"),
-      tile("5", "Lav et beat", "Syng først. Bagefter får du forslag til beats, der passer til din stemme.", "#/beat")),
-  );
+  const big = (icon, title, text, href) => h("a", { class: "tile bigtile", href }, iconSvg(icon), h("h2", { text: title }), h("p", { text }));
+  const extra = h("div", { class: "stack", style: "margin-top:28px" });
+  const tiles = kind === "let"
+    ? [big("mic", "Syng", "Vælg en sang og syng. Bagefter hører du din stemme på tre måder.", "#/songs/record"),
+       big("beat", "Lav et beat", "Syng, og få en beat, der passer til din stemme.", "#/beat"),
+       big("note", "Mine sange", "Lyt til det, du har lavet.", "#/mine/play")]
+    : [tile("1", "Optag en sang", "Vælg en sang og syng. Bagefter vælger du en stemme.", "#/songs/record"),
+       tile("2", "Auto-Tune", "Gør en optagelse til robot, popstjerne eller alien.", "#/mine/tune"),
+       tile("3", "Syng med", "Syng med på sangen og se teksten. Uden optagelse.", "#/songs/sing"),
+       tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play"),
+       tile("5", "Lav et beat", "Syng først. Bagefter får du forslag til beats, der passer til din stemme.", "#/beat"),
+       tile("6", "Familiealbum", "Alle de gemte sange i familien, med store afspilningsknapper.", "#/album")];
+  setPage(h("p", { class: "eyebrow" }, "Hej " + S.profile.name), h("h1", { text: "Hvad vil du lave?" }), h("div", { class: "tiles" }, tiles), extra);
+  homeExtras(extra);
 });
 
 /* ---------- sangvalg ---------- */
 route(/^\/songs\/(record|sing)$/, async (mode) => {
-  const st = { q: "", letter: "", sort: LS.get("sort", "title"), genre: LS.get("genre", ""), folder: LS.get("folder", ""), type: LS.get("type", "") };
+  const st = { q: "", letter: "", sort: LS.get("sort", "title"), genre: LS.get("genre", ""), folder: LS.get("folder", ""), type: LS.get("type", ""), view: "" };
+  const kind = S.profile.kind || "studio";
+  let my = { favs: [], recent: [] };
+  try { my = await api("/my/songs"); } catch (e) { /* uden profil */ }
   const list = h("div", { class: "list" });
   const letters = h("div", { class: "letters" });
   const count = h("p", { class: "muted" });
@@ -193,15 +225,20 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
     const names = (s.folders || []).map((id) => (data.folders.find((f) => f.id === id) || {}).name).filter(Boolean);
     const main = h("button", { class: "item", onclick: () => (location.hash = `#/${mode}/${s.id}`) },
       h("div", { class: "t" }, h("b", { text: s.title }), h("span", { text: [s.artist, s.genre, fmtTime(s.duration), s.key.label, names.length ? "Mappe: " + names.join(", ") : ""].filter(Boolean).join(" · ") })),
-      s.type ? h("span", { class: "tag" }, s.type) : null, s.has_video ? h("span", { class: "tag" }, "Video") : null);
+      s.type && kind !== "let" ? h("span", { class: "tag" }, s.type) : null, s.has_video && kind !== "let" ? h("span", { class: "tag" }, "Video") : null);
+    main.prepend(h("img", { class: "cov", src: `/api/songs/${s.id}/cover.svg`, alt: "", width: 48, height: 48, loading: "lazy" }));
+    const fav = h("button", { class: "favbtn" + (my.favs.includes(s.id) ? " on" : ""), "aria-pressed": String(my.favs.includes(s.id)), "aria-label": my.favs.includes(s.id) ? "Fjern fra favoritter" : "Gør til favorit",
+      onclick: async () => { try { const r = await api(`/my/fav/${s.id}`, { method: "POST" }); my.favs = r.favs; await load(); } catch (e) { toast(friendly(e), true); } } }, iconSvg("heart"));
     const mapBtn = S.admin ? h("button", { "aria-expanded": String(openId === s.id), onclick: () => { openId = openId === s.id ? null : s.id; load(); } }, "Mapper") : null;
-    wrap.append(h("div", { style: "display:flex;align-items:center" }, main, mapBtn ? h("div", { class: "side" }, mapBtn) : null));
+    wrap.append(h("div", { style: "display:flex;align-items:center" }, main, h("div", { class: "side" }, fav, mapBtn)));
     if (S.admin && openId === s.id) wrap.append(panelFor(s));
     return wrap;
   }
   async function load() {
     const q = { q: st.q, letter: st.letter, sort: st.sort, genre: st.genre, folder: st.folder, type: st.type };
     const r = data = await api("/songs?" + new URLSearchParams(q));
+    if (st.view === "fav") r.songs = r.songs.filter((s) => my.favs.includes(s.id));
+    if (st.view === "recent") { r.songs = r.songs.filter((s) => my.recent.includes(s.id)); r.songs.sort((x, y) => my.recent.indexOf(x.id) - my.recent.indexOf(y.id)); }
     if (st.folder && !r.folders.some((f) => f.id === st.folder)) { st.folder = ""; save(); return load(); }
     const kids = [];
     let last = null;
@@ -211,8 +248,10 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
       kids.push(row(s));
     }
     list.replaceChildren(...(kids.length ? kids : [h("p", { class: "muted", style: "padding:20px 8px" }, r.total ? (st.folder ? "Mappen har ingen sange, der matcher." + (S.admin ? " Brug knappen Mapper ved en sang for at lægge den i mappen." : "") : "Ingen sange matcher. Prøv et andet ord.") : "Der er ingen sange endnu. Bed en admin om at tilføje nogle.")]));
-    folderBar.replaceChildren(h("button", { class: !st.folder ? "on" : "", onclick: () => { st.folder = ""; save(); load(); } }, "Alle sange"),
-      ...r.folders.map((f) => h("button", { class: st.folder === f.id ? "on" : "", onclick: () => { st.folder = f.id; save(); load(); } }, `${f.name} (${f.count})`)),
+    folderBar.replaceChildren(h("button", { class: !st.folder && !st.view ? "on" : "", onclick: () => { st.folder = ""; st.view = ""; save(); load(); } }, "Alle sange"),
+      h("button", { class: st.view === "fav" ? "on" : "", onclick: () => { st.view = "fav"; st.folder = ""; load(); } }, `Favoritter (${my.favs.length})`),
+      h("button", { class: st.view === "recent" ? "on" : "", onclick: () => { st.view = "recent"; st.folder = ""; load(); } }, "Seneste"),
+      ...r.folders.map((f) => h("button", { class: st.folder === f.id ? "on" : "", onclick: () => { st.folder = f.id; st.view = ""; save(); load(); } }, `${f.name} (${f.count})`)),
       ...(!S.admin ? [] : [h("button", { onclick: () => { const nm = h("input", { type: "text", placeholder: "Navn på mappen", maxlength: 40, "aria-label": "Navn på ny mappe" }); const ok = h("button", { class: "primary", onclick: () => nm.value.trim() && newFolder(nm.value.trim()) }, "Lav mappe"); folderTools.replaceChildren(nm, ok, h("button", { onclick: () => folderTools.replaceChildren() }, "Fortryd")); nm.focus(); } }, "Ny mappe")]));
     const cur = r.folders.find((f) => f.id === st.folder);
     if (S.admin && cur && !folderTools.querySelector("input")) {
@@ -226,6 +265,7 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
     typeSel.value = st.type;
     const all = [["", "Alle"], ...r.letters.map((l) => [l, l])];
     letters.replaceChildren(...all.map(([v, t]) => h("button", { class: st.letter === v ? "on" : "", onclick: () => { st.letter = v; load(); } }, t)));
+    if (st.view && !r.songs.length) list.replaceChildren(h("p", { class: "muted", style: "padding:20px 8px" }, st.view === "fav" ? "Du har ingen favoritter endnu. Tryk på hjertet ved en sang." : "Du har ikke brugt nogen sange endnu."));
     count.textContent = r.songs.length + " af " + r.total + " sange" + (st.sort === "artist" ? ". Bogstaverne er kunstnerens første bogstav." : "");
   }
   sortSel.addEventListener("change", () => { st.sort = sortSel.value; st.letter = ""; save(); load(); });
@@ -234,8 +274,8 @@ route(/^\/songs\/(record|sing)$/, async (mode) => {
   let tm; input.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { st.q = input.value; load(); }, 200); });
   setPage(...(S.profile.karaoke ? [] : [back("#/home")]), h("p", { class: "eyebrow" }, mode === "record" ? "Optag en sang" : S.profile.karaoke ? "Karaoke" : "Syng med"), h("h1", { text: "Vælg en sang" }),
     h("div", { class: "search" }, input), folderBar, folderTools,
-    h("div", { class: "filters" }, h("div", {}, h("label", {}, "Sortér efter"), sortSel), h("div", {}, h("label", {}, "Genre"), genreSel), h("div", {}, h("label", {}, "Type"), typeSel)),
-    letters, count, list);
+    ...(kind === "let" ? [count] : [h("div", { class: "filters" }, h("div", {}, h("label", {}, "Sortér efter"), sortSel), h("div", {}, h("label", {}, "Genre"), genreSel), h("div", {}, h("label", {}, "Type"), typeSel)), letters, count]),
+    list);
   await load(); input.focus();
 });
 
@@ -275,7 +315,7 @@ class Capture {
     this.node = new AudioWorkletNode(this.ctx, "rec-worklet", { numberOfInputs: 1, numberOfOutputs: 0 });
     this.node.port.onmessage = (e) => {
       const d = e.data;
-      if (d.pcm) { this.chunks.push(d.pcm); this.n += d.pcm.length; }
+      if (d.pcm) { this.chunks.push(d.pcm); this.n += d.pcm.length; if (this.onchunk) this.onchunk(d.pcm); }
       else if (d.level !== undefined) { if (this.onlevel) this.onlevel(d.level); }
       else if (d.mark && this.marks[d.mark]) this.marks[d.mark](d.at);
       else if (d.done && this.doneRes) this.doneRes(d.total);
@@ -310,7 +350,7 @@ function peakOf(f) { let p = 0; for (let i = 0; i < f.length; i += 3) { const a 
 
 route(/^\/record\/([\w-]+)$/, async (sid) => {
   const song = await api("/songs/" + sid);
-  let cap = null, cap2 = null, recording = false, project = null;
+  let cap = null, cap2 = null, recording = false, project = null, stopAuto = () => {};
   const video = h("video", { playsinline: true, preload: "auto", src: `/api/songs/${sid}/media` });
   const overlay = h("div", { class: "overlay", hidden: true });
   const cover = song.has_video ? null : h("div", { class: "cover" }, song.title);
@@ -336,6 +376,8 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
     try {
       status.textContent = "Åbner mikrofonen. Svar ja, hvis browseren spørger.";
       if (!navigator.mediaDevices || !window.AudioWorklet) throw new Error("Browseren kan ikke optage her. Brug Chrome og adressen med https.");
+      await micCheck(status, meterBar);
+      status.textContent = "Åbner mikrofonen. Svar ja, hvis browseren spørger.";
       cap = new Capture(mic.id); await cap.open();
       cap.onlevel = (l) => { meterBar.style.width = Math.min(100, l * 130) + "%"; meterBar.className = l > 0.95 ? "hot" : ""; };
       if (mic.duet) { cap2 = new Capture(mic.id2); await cap2.open(); }
@@ -352,12 +394,14 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
       const pre1 = (m1 / cap.sampleRate) * 1000, pre2 = m2 != null ? (m2 / cap2.sampleRate) * 1000 : 0;
       recording = true; startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Du synger nu";
       cap.pre = pre1; if (cap2) cap2.pre = pre2;
+      stopAuto = autosaveStart(cap, { sid, title: song.title, quiet, profile: S.profile.id, pre: pre1, lat: Math.max(0, Math.round(cap.autoLatencyMs() + mic.adjust)), mic: (cap.label || "").slice(0, 80) });
       await new Promise((res) => { video.onended = res; track.onended = res; stopBtn.onclick = res; });
       await finish();
     } catch (e) {
       if (cap) cap.abort(); if (cap2) cap2.abort(); cap = cap2 = null;
       startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true; overlay.hidden = true; video.pause(); track.pause();
-      status.textContent = e.name === "NotAllowedError" ? "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad." : e.name === "NotFoundError" ? "Der er ingen mikrofon. Tjek at den sidder i." : e.message;
+      stopAuto();
+      status.textContent = friendly(e);
       status.className = "lead hint warn";
     }
   }
@@ -380,18 +424,20 @@ route(/^\/record\/([\w-]+)$/, async (sid) => {
     }
     cap = cap2 = null;
     if (!kept) { status.textContent = "Der blev ikke optaget noget. Prøv igen."; status.className = "lead hint warn"; startBtn.hidden = false; startBtn.disabled = false; stopBtn.hidden = true; stopBtn.disabled = false; return; }
+    stopAuto(); await draftClear();
     location.hash = "#/project/" + project.id;
   }
   startBtn.addEventListener("click", begin);
+  const draftBox = h("div", { class: "stack" }); draftBanner(draftBox);
   setPage(back("#/songs/record", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Optag en sang"), h("h1", { text: song.title }),
-    h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn), origBox, hints);
+    draftBox, h("div", { class: "stage" }, video, cover, overlay), meter, status, h("div", { class: "row" }, startBtn, stopBtn, micTestButton(status, meterBar)), origBox, hints);
   if (!song.has_video) video.style.display = "none";
 });
 
 /* ---------- beat til en stemme ---------- */
 route(/^\/beat$/, async () => {
   await loadConfig();
-  let bpm = 95, cap = null, recording = false;
+  let bpm = 95, cap = null, recording = false, stopAuto = () => {};
   const track = new Audio(); track.preload = "auto";
   const meterBar = h("i"); const meter = h("div", { class: "meter", "aria-hidden": "true" }, meterBar);
   const status = h("p", { class: "lead" }, "Sæt høretelefonerne på. Du hører fire klik, og så synger du i takt med klikket.");
@@ -407,6 +453,8 @@ route(/^\/beat$/, async () => {
     try {
       status.textContent = "Åbner mikrofonen. Svar ja, hvis browseren spørger.";
       if (!navigator.mediaDevices || !window.AudioWorklet) throw new Error("Browseren kan ikke optage her. Brug Chrome og adressen med https.");
+      await micCheck(status, meterBar);
+      status.textContent = "Åbner mikrofonen. Svar ja, hvis browseren spørger.";
       cap = new Capture(mic.id); await cap.open();
       cap.onlevel = (l) => { meterBar.style.width = Math.min(100, l * 130) + "%"; meterBar.className = l > 0.95 ? "hot" : ""; };
       track.src = `/api/beat/click.wav?bpm=${bpm}`;
@@ -415,13 +463,14 @@ route(/^\/beat$/, async () => {
       const m1 = await cap.mark();
       await track.play();
       cap.pre = (m1 / cap.sampleRate) * 1000;
+      stopAuto = autosaveStart(cap, { kind: "beat", bpm, title: "Beat til din stemme", profile: S.profile.id, pre: cap.pre, lat: Math.max(0, Math.round(cap.autoLatencyMs() + mic.adjust)), mic: (cap.label || "").slice(0, 80) });
       startBtn.hidden = true; stopBtn.hidden = false; status.textContent = "Fire klik, og så synger du. Tryk på Stop, når du er færdig.";
       await new Promise((res) => { track.onended = res; stopBtn.onclick = res; });
       await finish();
     } catch (e) {
-      if (cap) cap.abort(); cap = null; track.pause(); recording = false; drawT();
+      if (cap) cap.abort(); cap = null; track.pause(); recording = false; drawT(); stopAuto();
       startBtn.disabled = false; startBtn.hidden = false; stopBtn.hidden = true;
-      status.textContent = e.name === "NotAllowedError" ? "Browseren fik ikke lov til at bruge mikrofonen. Tryk på hængelåsen ved adressen, og vælg Tillad." : e.name === "NotFoundError" ? "Der er ingen mikrofon. Tjek at den sidder i." : e.message;
+      status.textContent = friendly(e);
       status.className = "lead hint warn";
     }
   }
@@ -435,6 +484,7 @@ route(/^\/beat$/, async () => {
     fd.append("pre_roll_ms", String(Math.round(c.pre))); fd.append("latency_ms", String(Math.max(0, Math.round(c.autoLatencyMs() + mic.adjust))));
     fd.append("mic", (c.label || "").slice(0, 80));
     await api(`/projects/${pr.id}/takes`, { method: "POST", body: fd });
+    stopAuto(); await draftClear();
     status.textContent = "Lytter til stemmen og finder en toneart";
     const job = await api(`/projects/${pr.id}/beat/analyze`, { method: "POST" });
     try { await pollJob(job.id, (x) => { status.textContent = x.message || "Arbejder"; }); } catch (e) { status.textContent = e.message; status.className = "lead hint warn"; stopBtn.hidden = true; startBtn.hidden = false; startBtn.disabled = false; recording = false; drawT(); return; }
@@ -443,7 +493,8 @@ route(/^\/beat$/, async () => {
   startBtn.addEventListener("click", begin);
   setPage(back("#/home", "Tilbage"), h("p", { class: "eyebrow" }, "Beat til din stemme"), h("h1", { text: "Syng først, vælg beat bagefter" }),
     h("p", { class: "muted", text: "Vælg et tempo. Du synger til klikket, og bagefter laver studiet forslag til beats i samme toneart og tempo som din stemme." }),
-    h("h3", { text: "Tempo" }), tbox, meter, status, h("div", { class: "row" }, startBtn, stopBtn),
+    (() => { const b = h("div", { class: "stack" }); draftBanner(b); return b; })(),
+    h("h3", { text: "Tempo" }), tbox, meter, status, h("div", { class: "row" }, startBtn, stopBtn, micTestButton(status, meterBar)),
     h("div", { class: "hint", style: "margin-top:14px" }, "Brug høretelefoner. Ellers hører mikrofonen klikket fra højttaleren."));
 });
 
@@ -492,6 +543,7 @@ route(/^\/beat\/([\w-]+)$/, async (pid) => {
 /* ---------- syng med (uden optagelse) ---------- */
 route(/^\/sing\/([\w-]+)$/, async (sid) => {
   const song = await api("/songs/" + sid);
+  api(`/my/recent/${sid}`, { method: "POST" }).catch(() => {});
   const video = h("video", { class: "player", controls: true, playsinline: true, src: `/api/songs/${sid}/media` });
   onLeave(() => video.pause());
   setPage(back("#/songs/sing", "Vælg en anden sang"), h("p", { class: "eyebrow" }, song.artist || "Syng med"), h("h1", { text: song.title }),
@@ -514,8 +566,9 @@ route(/^\/mine\/(play|tune)$/, async (mode) => {
     toggle.textContent = all ? "Vis kun mine sange" : "Vis familiens sange";
   }
   toggle.addEventListener("click", () => { all = !all; load(); });
+  const giftBox = h("div", { class: "stack" }); giftsFor(giftBox);
   setPage(back("#/home"), h("p", { class: "eyebrow" }, mode === "tune" ? "Auto-Tune" : "Mine sange"),
-    h("h1", { text: mode === "tune" ? "Vælg en optagelse" : "Det, vi har lavet" }), h("div", { class: "row", style: "margin-bottom:16px" }, toggle), list);
+    h("h1", { text: mode === "tune" ? "Vælg en optagelse" : "Det, vi har lavet" }), giftBox, h("div", { class: "row", style: "margin-bottom:16px" }, toggle, h("a", { class: "btn", href: "#/album" }, "Familiealbum")), list);
   await load();
 });
 
@@ -532,13 +585,38 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
   const res = h("div", { class: "stack" });
   const adv = { strength: null, tau: null, wet: null };
   const bar = h("div", { class: "progress", hidden: true }, h("i")); const barTxt = h("p", { class: "muted", hidden: true });
+  const kind = S.profile.kind || "studio";
+  const player = new Audio(); onLeave(() => player.pause());
+  let trying = null;
+  async function tryFx(p) {
+    if (trying) return;
+    trying = p.id; drawFx();
+    try {
+      const j = await api(`/projects/${pid}/preview`, { method: "POST", json: { preset: p.id } });
+      await pollJob(j.id);
+      player.src = `/api/projects/${pid}/preview.wav?preset=${p.id}&v=${Date.now()}`; await player.play();
+    } catch (e) { toast(friendly(e), true); }
+    trying = null; drawFx();
+  }
+  const tryBtn = (p) => (mine && pr.takes.length ? h("button", { class: "tryit", disabled: busy || !!trying, "aria-label": "Hør lidt af " + p.label, onclick: () => tryFx(p) }, trying === p.id ? "Laver prøven" : "Hør lidt") : null);
   function tiles(list, cur, pick) {
-    return h("div", { class: "fx" }, list.map((p) => h("button", { class: p.id === cur ? "on" : "", disabled: !mine || busy, onclick: () => pick(p.id) }, h("b", { text: p.label }), h("span", { text: p.hint }))));
+    return h("div", { class: "fx" }, list.map((p) => h("div", { class: "fxwrap" },
+      h("button", { class: p.id === cur ? "on" : "", disabled: !mine || busy, onclick: () => pick(p.id) }, h("b", { text: p.label }), h("span", { text: p.hint })), tryBtn(p))));
   }
   function drawFx() {
     const pick = (id) => { preset = id; drawFx(); run(); };
+    const nice = h("p", { class: "hint" }, "Alle stemmerne er gode. Hør dem, og vælg den, du bedst kan lide.");
+    if (kind === "let") {
+      const three = [["none", "Min stemme", "Din egen stemme, helt som du sang."], ["pop", "Popstjerne", "Ren og blank som i radioen."], ["robot", "Robot", "Hård og sjov robotstemme."]];
+      fxBox.replaceChildren(nice, h("div", { class: "three" }, three.map(([id, title, text]) => h("div", { class: "card3" + (id === preset && pr.render ? " on" : "") },
+        h("h3", { text: title }), h("p", { text }),
+        tryBtn({ id, label: title }),
+        h("button", { class: "primary big", disabled: !mine || busy, onclick: () => { preset = id; drawFx(); run(); } }, id === preset && pr.render ? "Valgt" : "Vælg den")))));
+      musicBox.replaceChildren();
+      return;
+    }
     const tune = S.cfg.presets.filter((p) => p.group === "tune"), fun = S.cfg.presets.filter((p) => p.group !== "tune");
-    fxBox.replaceChildren(h("h3", { text: "Auto-Tune" }), tiles(tune, preset, pick), h("h3", { text: "Flere stemmer" }), tiles(fun, preset, pick));
+    fxBox.replaceChildren(nice, h("h3", { text: "Auto-Tune" }), tiles(tune, preset, pick), h("h3", { text: "Flere stemmer" }), tiles(fun, preset, pick));
     musicBox.replaceChildren(h("h2", { text: "Musikken" }), tiles(S.cfg.music, music, (id) => { music = id; drawFx(); run(); }));
   }
   async function run() {
@@ -555,21 +633,23 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
   const titleIn = h("input", { type: "text", maxlength: "120", value: pr.title, "aria-label": "Navn på sangen" });
   function drawResult() {
     if (!pr.render) {
-      res.replaceChildren(h("p", { class: "lead" }, mine ? "Vælg en stemme herover. Så laver studiet sangen." : "Der er ikke valgt en stemme endnu."));
+      res.replaceChildren(h("p", { class: "lead" }, mine ? (kind === "let" ? "Hør de tre stemmer herunder, og vælg den, du kan lide. Så laver studiet sangen." : "Vælg en stemme herover. Så laver studiet sangen.") : "Der er ikke valgt en stemme endnu."));
       return;
     }
     const v = Date.now();
     const audio = h("audio", { controls: true, src: `/api/projects/${pid}/mix.wav?v=${v}`, preload: "auto" });
     onLeave(() => audio.pause());
     const dl = (ext, label) => h("a", { class: "btn", href: `/api/projects/${pid}/mix.${ext}?download=1` }, label);
-    res.replaceChildren(
+    const R = (...n) => res.replaceChildren(...n.filter((x) => x != null && x !== false));
+    R(
       h("h2", { text: "Lyt til sangen" }), audio,
       mine ? h("div", { class: "field" }, h("label", { for: "ttl" }, "Navn"), Object.assign(titleIn, { id: "ttl" })) : null,
       h("div", { class: "row" },
         mine ? h("button", { class: "primary", onclick: save }, pr.saved ? "Gem igen" : "Gem sangen") : null,
         dl("mp3", "Hent som mp3"), dl("wav", "Hent som wav"), h("a", { class: "btn", href: `/api/projects/${pid}/export.zip` }, "Hent alt (zip)")),
       mine ? h("div", { class: "row" }, h("a", { class: "btn", href: "#/record/" + pr.song_id }, "Syng den igen"), h("button", { class: "danger", onclick: del }, "Slet sangen")) : null,
-      mine && S.admin ? adminTuning() : null,
+      mine && S.admin && kind !== "let" ? adminTuning() : null,
+      projectExtras(pr, { mine, reload: async () => { pr = await api("/projects/" + pid); drawResult(); } }),
     );
   }
   function adminTuning() {
@@ -594,10 +674,10 @@ route(/^\/project\/([\w-]+)$/, async (pid) => {
     if (!(await confirmBox("Vil du slette sangen for altid? Det kan ikke fortrydes."))) return;
     try { await api("/projects/" + pid, { method: "DELETE" }); toast("Sangen er slettet"); location.hash = "#/mine/play"; } catch (e) { toast(e.message, true); }
   }
-  setPage(back("#/mine/play", "Mine sange"), h("p", { class: "eyebrow" }, pr.owner_name + " · " + pr.song_title), h("h1", { text: pr.title }),
-    bar, barTxt, res, mine ? h("h2", { text: "Vælg en stemme" }) : null, mine ? fxBox : null, mine ? musicBox : null);
+  setPage(back("#/mine/play", "Mine sange"), h("p", { class: "eyebrow" }, pr.owner_name + " · " + pr.song_title + (pr.forked_from ? " · fortsat fra " + pr.forked_from.owner_name : "")), h("h1", { text: pr.title }),
+    bar, barTxt, res, mine ? h("h2", { text: kind === "let" ? "Hør din stemme på tre måder" : "Vælg en stemme" }) : null, mine ? fxBox : null, mine ? musicBox : null);
   drawFx(); drawResult();
-  if (mine && !pr.render && pr.takes.length) run();
+  if (mine && !pr.render && pr.takes.length && kind !== "let") run();
 });
 
 /* ---------- admin ---------- */
@@ -605,11 +685,11 @@ route(/^\/admin(?:\/(\w+))?$/, async (tab) => {
   await loadConfig();
   if (!S.admin) return adminLogin();
   tab = tab || "overblik";
-  const tabs = [["overblik", "Overblik"], ["sange", "Sange"], ["profiler", "Profiler"], ["mikrofon", "Mikrofon"], ["log", "Log"], ["om", "Version"], ["konto", "Konto"]];
+  const tabs = [["overblik", "Overblik"], ["sange", "Sange"], ["profiler", "Profiler"], ["mikrofon", "Mikrofon"], ["lydtest", "Lydtest"], ["backlog", "Backlog"], ["data", "Data"], ["log", "Log"], ["om", "Version"], ["konto", "Konto"]];
   const body = h("div");
   setPage(back("#/home", "Til forsiden"), h("p", { class: "eyebrow" }, "Admin"), h("h1", { text: "Styring" }),
     h("div", { class: "tabs", role: "tablist" }, tabs.map(([k, t]) => h("button", { role: "tab", class: k === tab ? "on" : "", onclick: () => (location.hash = "#/admin/" + k) }, t))), body);
-  const fn = { overblik: adminOverview, sange: adminSongs, profiler: adminProfiles, mikrofon: adminMic, log: adminLog, om: adminAbout, konto: adminAccount }[tab] || adminOverview;
+  const fn = { overblik: adminOverview, sange: adminSongs, profiler: adminProfiles, mikrofon: adminMic, lydtest: adminLydtest, backlog: adminBacklog, data: adminData, log: adminLog, om: adminAbout, konto: adminAccount }[tab] || adminOverview;
   await fn(body);
 });
 
@@ -644,24 +724,30 @@ async function adminOverview(body) {
       ["ffmpeg", h("span", { text: d.ffmpeg || "mangler" })],
       ["Seneste backup", h("span", {}, bk ? `${fmtDate(bk.at)} (${bk.age_hours} timer siden, ${fmtSize(bk.size)}) ` : "Ingen endnu ", bkTag, d.backup_pending ? st("Bestilt") : null)],
       ["Filer i importmappen", h("span", { text: String(d.import_dir_files) })],
+      ["Optagelser (seneste " + d.kpi.days + " dage)", h("span", { text: `${d.kpi.takes} optagelser i alt, ${d.kpi.saved} gemte sange. ${d.kpi.renders} stemmer lavet, ${d.kpi.failed_renders} fejlede` + (d.kpi.avg_render_s != null ? `, i snit ${d.kpi.avg_render_s} sek.` : "") })],
+      ["Gamle kladder", h("span", { text: d.drafts.days ? `Slettes efter ${d.drafts.days} dage uden brug (${d.drafts.old} ligger over grænsen nu)` : "Slået fra (DRAFT_CLEANUP_DAYS)" })],
+      ["Kontrol af backup", h("span", { text: d.backup_check ? `${fmtDate(d.backup_check.at)}: ` + (d.backup_check.ok ? `${d.backup_check.name} kan læses og har alle mapper` : d.backup_check.problem) : "Ikke kontrolleret endnu" })],
       ["Oprydning af MeTube-mappen", h("span", { text: cl.hours ? `Sletter importerede filer efter ${cl.hours} timer` + (cl.at ? `. Sidst: ${fmtDate(cl.at)}, ${cl.deleted} slettet` + (cl.errors ? `, ${cl.errors} fejlede (${cl.last_error})` : "") : "") : "Slået fra" })],
     ];
     const warn = [];
     if (pct >= 85) warn.push(`Disken er ${pct} % fuld. Slet gamle optagelser eller gør plads.`);
     if (!bk) warn.push("Der er ikke taget en backup endnu. Tryk Tag backup nu.");
     else if (old) warn.push("Seneste backup er mere end 36 timer gammel. Tjek backup-tjenesten.");
+    if (d.metube_url) warn.push("MeTube har ikke login. Hold den på hjemmenetværket, og læg den aldrig bag Cloudflare Tunnel eller en åben port.");
+    if (d.backup_check && !d.backup_check.ok) warn.push("Kontrollen af seneste backup fandt en fejl: " + d.backup_check.problem);
     if (cl.errors) warn.push("Oprydningen kunne ikke slette alle filer. Tjek, at mappen metube kan skrives til (se README).");
     box.replaceChildren(
       h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("b", { text: k }), v])),
       ...warn.map((w) => h("p", { class: "hint warn", style: "margin-top:16px", text: w })),
       h("div", { class: "row", style: "margin-top:20px" },
         h("button", { class: "primary", onclick: async () => { try { await api("/admin/backup/now", { method: "POST" }); toast("Backup er bestilt. Den tager et øjeblik."); draw(); } catch (e) { toast(e.message, true); } } }, "Tag backup nu"),
+        h("button", { onclick: async (ev) => { ev.target.disabled = true; toast("Kontrollerer seneste backup. Det kan tage lidt."); try { const r = await api("/admin/backup/check", { method: "POST" }); toast(r.ok ? "Backuppen kan læses og er komplet" : r.problem, !r.ok); } catch (e) { toast(friendly(e), true); } draw(); } }, "Kontrollér seneste backup"),
         cl.hours ? h("button", { onclick: async () => { if (!(await confirmBox("Slet MeTube-filer, der allerede er hentet ind og er gamle nok?"))) return; try { const r = await api("/admin/import/cleanup", { method: "POST" }); toast(`${r.deleted} filer slettet`); draw(); } catch (e) { toast(e.message, true); } } }, "Ryd MeTube-mappen nu") : null),
       d.errors.length ? h("div", {}, h("h3", { style: "margin-top:28px", text: "Seneste fejl" }), h("div", { class: "kv" }, d.errors.flatMap((e) => [h("span", { text: fmtDate(e.t) }), h("span", { text: e.action })]))) : null,
       h("p", { class: "muted", style: "margin-top:20px", text: "Siden opdaterer sig selv hvert 30. sekund." }));
   }
   await draw();
-  const iv = setInterval(() => { if (location.hash.startsWith("#/admin") && !/^#\/admin\/(sange|profiler|mikrofon|log|om|konto)/.test(location.hash)) draw().catch(() => {}); }, 30000);
+  const iv = setInterval(() => { if (location.hash.startsWith("#/admin") && !/^#\/admin\/(sange|profiler|mikrofon|lydtest|backlog|data|log|om|konto)/.test(location.hash)) draw().catch(() => {}); }, 30000);
   onLeave(() => clearInterval(iv));
 }
 
@@ -747,28 +833,10 @@ async function adminSongs(body) {
     h("div", { class: "row", style: "margin-top:10px" }, h("a", { class: "btn", href: "/api/admin/songs.csv", download: "" }, "Hent alle sange som CSV"), h("button", { onclick: () => csvIn.click() }, "Opdatér fra CSV"), csvIn),
     h("p", { class: "muted", text: "CSV åbnes i Excel. Ret titel, kunstner, genre, type, mappe (flere skilles med |), toneart og dur_mol. Kolonnen tag er sangens id og må ikke ændres. Mangler tag, matches sangen på titlen. Du ser alle ændringer, før de gemmes." }), csvBox,
     h("div", { class: "hint", style: "margin:14px 0" }, "Videofiler (mp4) med tekst kan lægges direkte ind. Lyden bruges som musik, og videoen vises, når der synges.",
-      S.cfg.metube_url ? [" Hent nye sange med ", h("a", { href: S.cfg.metube_url, target: "_blank", rel: "noopener" }, "MeTube"), ". De dukker op her af sig selv om få minutter."] : null), q, list);
+      S.cfg.metube_url ? [" Hent nye sange med ", h("a", { href: S.cfg.metube_url, target: "_blank", rel: "noopener" }, "MeTube"), ". De dukker op her af sig selv om få minutter."] : null),
+    h("p", { class: "muted", text: "Musik og videoer er til privat brug i hjemmet. Du har ansvaret for, at det, du lægger ind, må bruges sådan, og de færdige sange må ikke deles offentligt, hvis de bygger på andres musik." }),
+    S.cfg.metube_url ? h("p", { class: "hint warn", text: "MeTube har ikke login. Hold den på hjemmenetværket, og læg den aldrig bag Cloudflare Tunnel eller en åben port." }) : null, q, list);
   await load();
-}
-
-async function adminProfiles(body) {
-  const name = h("input", { type: "text", maxlength: "24", placeholder: "Navn", "aria-label": "Navn" });
-  const color = h("select", { "aria-label": "Farve" }, S.cfg.colors.map((c) => h("option", { value: c }, c)));
-  const kar = h("input", { type: "checkbox", id: "newkar", "aria-label": "Kun karaoke" });
-  const list = h("div", { class: "list" });
-  async function reload() { await loadConfig(); draw(); }
-  function draw() {
-    list.replaceChildren(...S.cfg.profiles.map((p) => h("div", { class: "item" }, dot(p.color), h("div", { class: "t" }, h("b", { text: p.name })),
-      p.karaoke ? h("span", { class: "tag" }, "Karaoke") : null,
-      h("button", { onclick: async () => { try { await api("/admin/profiles/" + p.id, { method: "PATCH", json: { name: p.name, color: p.color, karaoke: !p.karaoke } }); reload(); } catch (e) { toast(e.message, true); } } }, p.karaoke ? "Giv alle funktioner" : "Kun karaoke"),
-      h("button", { onclick: async () => { const n = prompt("Nyt navn", p.name); if (n) { try { await api("/admin/profiles/" + p.id, { method: "PATCH", json: { name: n, color: p.color } }); reload(); } catch (e) { toast(e.message, true); } } } }, "Omdøb"),
-      h("button", { class: "danger", onclick: async () => { if (await confirmBox(`Slet profilen ${p.name}?`)) try { await api("/admin/profiles/" + p.id, { method: "DELETE" }); reload(); } catch (e) { toast(e.message, true); } } }, "Slet"))));
-    if (!S.cfg.profiles.length) list.append(h("p", { class: "muted", style: "padding:16px 8px" }, "Ingen profiler endnu."));
-  }
-  body.replaceChildren(h("div", { class: "row" }, h("div", { style: "flex:1;min-width:180px" }, name), h("div", {}, color), h("label", { for: "newkar", style: "display:flex;align-items:center;gap:10px;margin:0" }, kar, "Kun karaoke"),
-    h("button", { class: "primary", onclick: async () => { if (!name.value.trim()) return; try { await api("/admin/profiles", { method: "POST", json: { name: name.value, color: color.value, karaoke: kar.checked } }); kar.checked = false; name.value = ""; reload(); } catch (e) { toast(e.message, true); } } }, "Opret profil")),
-    h("p", { class: "muted" }, "Børnene vælger sig selv uden kode. Alle kan høre alle sange, men kun ejeren og en admin kan slette. En karaokeprofil ser kun sangvalget og Syng med: ingen optagelse, effekter eller beats."), list);
-  draw();
 }
 
 async function adminMic(body) {
@@ -819,4 +887,3 @@ async function adminAccount(body) {
 
 /* ---------- ruter for syng med / optag med id (efter alle andre) ---------- */
 route(/^\/hjem$/, async () => (location.hash = "#/home"));
-router();

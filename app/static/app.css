@@ -157,3 +157,33 @@ audio,video{touch-action:manipulation}
 
 .foot{max-width:1100px;margin:0 auto;padding:0 28px calc(32px + env(safe-area-inset-bottom));font-size:.8rem;color:var(--muted)}
 .tag.bad{border-color:var(--warn);color:var(--warn)}
+
+/* v0.9: ikoner, forside, favoritter, omslag, tre stemmer, PIN, album */
+.icon{display:block;color:var(--accent);margin-bottom:10px}
+.tile.bigtile{min-height:300px;padding:40px 30px}
+.tile.bigtile .icon svg{width:72px;height:72px}
+.tile.bigtile h2{font-size:2.3rem}
+.tile.bigtile p{font-size:1.1rem}
+img.cov{width:48px;height:48px;flex:none;border-radius:var(--radius);border:1px solid var(--line);object-fit:cover}
+.favbtn{min-width:48px;min-height:48px;padding:8px;display:flex;align-items:center;justify-content:center;background:none;border:1px solid var(--line);color:var(--muted)}
+.favbtn .icon{margin:0;color:inherit}
+.favbtn .icon svg{width:24px;height:24px}
+.favbtn.on{color:var(--accent);border-color:var(--accent)}
+.favbtn.on svg path{fill:currentColor}
+.fxwrap{display:flex;flex-direction:column}
+.fxwrap>button:first-child{flex:1}
+.fx .tryit{min-height:48px;padding:8px 16px;font-size:.85rem;font-weight:600;color:var(--ink);text-align:center;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0;border-top:2px solid var(--rule);margin-bottom:28px}
+.card3{padding:26px 20px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.card3 h3{font-size:1.7rem;margin:0}
+.card3 p{margin:0;flex:1}
+.card3.on{background:var(--soft)}
+.card3 button{min-height:56px}
+dialog.pin{text-align:center;max-width:340px}
+.pindots{font-size:1.6rem;letter-spacing:.3em;min-height:2.2rem;margin:10px 0 18px;color:var(--ink)}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.pinkey{min-height:64px;font-size:1.4rem}
+.album{display:grid;gap:0;border-top:2px solid var(--rule)}
+.albumcard{padding:18px 8px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.albumcard audio{height:56px}
+.chk{display:flex;align-items:center;gap:10px}

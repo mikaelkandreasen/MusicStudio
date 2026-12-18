@@ -20,6 +20,14 @@ from typing import Any, Optional
 
 from .config import Config
 
+PROFILE_KINDS = ("studio", "let", "karaoke")
+
+
+def auth_hash(pin: str) -> dict:
+    from . import auth
+    return auth.hash_password(pin)
+
+
 PROFILE_COLORS = ["navy", "gold", "slate", "muted", "gold-dark"]
 
 
@@ -71,6 +79,9 @@ class Store:
         p = self.cfg.state / "db.json"
         if p.exists():
             self.db.update(json.loads(p.read_text(encoding="utf-8")))
+        for pf in self.db.get("profiles", []):
+            pf.setdefault("kind", "karaoke" if pf.get("karaoke") else "studio")
+            pf["karaoke"] = pf["kind"] == "karaoke"
         for sj in sorted(self.cfg.samples.glob("*/song.json")):
             try:
                 s = json.loads(sj.read_text(encoding="utf-8"))
@@ -118,9 +129,10 @@ class Store:
                 return p
         return None
 
-    def add_profile(self, name: str, color: str, karaoke: bool = False) -> dict:
+    def add_profile(self, name: str, color: str, kind: str = "studio") -> dict:
+        kind = kind if kind in PROFILE_KINDS else "studio"
         with self.lock:
-            p = {"id": new_id(), "name": name.strip()[:24], "color": color if color in PROFILE_COLORS else PROFILE_COLORS[len(self.db["profiles"]) % len(PROFILE_COLORS)], "karaoke": bool(karaoke), "created": now()}
+            p = {"id": new_id(), "name": name.strip()[:24], "color": color if color in PROFILE_COLORS else PROFILE_COLORS[len(self.db["profiles"]) % len(PROFILE_COLORS)], "kind": kind, "karaoke": kind == "karaoke", "created": now()}
             self.db["profiles"].append(p)
             self.save_db()
             return p
@@ -134,8 +146,16 @@ class Store:
                 p["name"] = kw["name"].strip()[:24]
             if kw.get("color") in PROFILE_COLORS:
                 p["color"] = kw["color"]
-            if kw.get("karaoke") is not None:
-                p["karaoke"] = bool(kw["karaoke"])
+            if kw.get("kind") in PROFILE_KINDS:
+                p["kind"] = kw["kind"]
+            elif kw.get("karaoke") is not None:
+                p["kind"] = "karaoke" if kw["karaoke"] else ("let" if p.get("kind") == "let" else "studio")
+            p["karaoke"] = p.get("kind") == "karaoke"
+            if kw.get("pin") is not None:
+                if kw["pin"] == "":
+                    p.pop("pin", None)
+                else:
+                    p["pin"] = auth_hash(kw["pin"])
             self.save_db()
             return p
 

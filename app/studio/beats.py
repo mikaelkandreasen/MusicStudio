@@ -544,6 +544,9 @@ def _add(buf: np.ndarray, snd: np.ndarray, pos: int, g: float = 1.0) -> None:
     buf[pos:e] += snd[: e - pos] * g
 
 
+_DCBLOCK = butter(1, 20, "highpass", fs=44100, output="sos")
+
+
 def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float, inst=None) -> np.ndarray:
     """Stereo 44,1 kHz, som starter på første slag i indtællingen og varer mindst `seconds` (hele takter, plus en lang sidste akkord)."""
     p = PATTERNS[style]
@@ -610,6 +613,7 @@ def render_beat(style: str, prog: list, tonic: int, bpm: int, seconds: float, in
     if p.get("soft"):
         mix = _lp(mix, 4200)
         mix += _lp(_RNG.standard_normal(n).astype(np.float32), 3000) * 0.004  # let støj, som en gammel plade
+    mix = sosfilt(_DCBLOCK, mix).astype(np.float32)  # fjerner forskudt nulpunkt fra de dybe toner (målt i lydtesten)
     peak = float(np.max(np.abs(mix))) or 1.0
     mix = np.tanh(mix / peak * 1.4) / np.tanh(1.4) * 0.9
     st = np.stack([mix, mix], axis=1).astype(np.float32)

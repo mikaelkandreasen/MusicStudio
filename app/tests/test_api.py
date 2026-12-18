@@ -115,15 +115,16 @@ def test_full_flow_record_render_export_permissions(admin, media, cfg):
     assert admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=ida_h).status_code == 403
     assert admin.delete(f"/api/projects/{pid}", headers=ida_h).status_code == 403
     # ...men må gerne se og lytte
-    assert admin.get(f"/api/projects/{pid}").status_code == 200
+    assert admin.get(f"/api/projects/{pid}").status_code == 401  # uden profil
+    assert admin.get(f"/api/projects/{pid}", headers={"X-Profile": ida["id"]}).status_code == 200
     emma_h = {**H, "X-Profile": emma["id"]}
     j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=emma_h).json())
     assert j["status"] == "done", j
     import soundfile as sf, io
-    w = admin.get(f"/api/projects/{pid}/mix.wav")
+    w = admin.get(f"/api/projects/{pid}/mix.wav", headers=ida_h)
     data, sr = sf.read(io.BytesIO(w.content))
     assert sr == 44100 and data.shape[1] == 2 and abs(len(data) / sr - song["duration"]) < 1.0
-    assert admin.get(f"/api/projects/{pid}/mix.mp3").headers["content-type"] == "audio/mpeg"
+    assert admin.get(f"/api/projects/{pid}/mix.mp3", headers=ida_h).headers["content-type"] == "audio/mpeg"
     # ny stemme genbruger cache for samme indstilling (hurtigt) og ændrer status
     t0 = time.time()
     j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=emma_h).json())
@@ -132,7 +133,7 @@ def test_full_flow_record_render_export_permissions(admin, media, cfg):
     assert saved["saved"] and saved["title"] == "Emmas sang" and saved["status"] == "ready"
     exp = cfg.exports / "Emma" / "Emmas sang"
     assert (exp / "Færdig sang.wav").exists() and (exp / "Færdig sang.mp3").exists() and (exp / "Stemme 1 (rå).wav").exists() and (exp / "Stemme 1 (med effekt).wav").exists()
-    z = admin.get(f"/api/projects/{pid}/export.zip")
+    z = admin.get(f"/api/projects/{pid}/export.zip", headers=ida_h)
     assert z.status_code == 200 and z.content[:2] == b"PK"
     # sange der bruges kan ikke slettes
     admin.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
@@ -501,3 +502,166 @@ def test_facet_counts_follow_other_filters(admin, tmp_path):
     assert r["letters"] == ["T"] and [x["count"] for x in r["folders"] if x["id"] == f["id"]] == [0]
     r = admin.get("/api/songs?genre=Pop&type=Karaoke").json()
     assert [x["count"] for x in r["folders"] if x["id"] == f["id"]] == [1]
+
+
+def test_pin_and_profile_cookie(admin, client):
+    a = admin.post("/api/admin/profiles", json={"name": "Anna", "pin": "1234"}).json()
+    assert a["locked"] is True and "pin" not in a
+    assert admin.post("/api/admin/profiles", json={"name": "Bo", "pin": "12"}).status_code == 400
+    # forkert og rigtig PIN (ny klient uden admin-cookie)
+    from starlette.testclient import TestClient
+    c = TestClient(client.app, base_url="http://testserver")
+    assert c.post(f"/api/profiles/{a['id']}/select", json={"pin": "0000"}, headers=H).status_code == 403
+    # header alene må ikke bruge en låst profil
+    assert c.get("/api/projects", headers={"X-Profile": a["id"]}).status_code == 401
+    assert c.post(f"/api/profiles/{a['id']}/select", json={"pin": "1234"}, headers=H).status_code == 200
+    assert c.get("/api/projects", headers={"X-Profile": a["id"]}).status_code == 200
+    assert c.get("/api/me").json()["profile"]["id"] == a["id"]
+    for _ in range(6):
+        c2 = TestClient(client.app, base_url="http://testserver")
+        r = c2.post(f"/api/profiles/{a['id']}/select", json={"pin": "9999"}, headers=H)
+    assert r.status_code == 429
+    # admin kan fjerne PIN
+    assert admin.patch(f"/api/admin/profiles/{a['id']}", json={"name": "Anna", "pin": ""}).json()["locked"] is False
+
+
+def test_permission_matrix(admin, media):
+    """Automatisk tjek: hvem må kalde hvad (ingen, barn A, barn B, karaoke, admin)."""
+    from starlette.testclient import TestClient
+    song = upload_song(admin, media / "Test Artist - Jeg elsker København.wav").json()
+    a = admin.post("/api/admin/profiles", json={"name": "A"}).json()
+    b = admin.post("/api/admin/profiles", json={"name": "B"}).json()
+    k = admin.post("/api/admin/profiles", json={"name": "K", "kind": "karaoke"}).json()
+    pid = admin.post("/api/projects", json={"song_id": song["id"]}, headers={"X-Profile": a["id"]}).json()["id"]
+    app = admin.app
+
+    def who(name):
+        c = TestClient(app, base_url="http://testserver")
+        c.headers.update(H)
+        if name == "admin":
+            c.post("/api/admin/login", json={"username": "admin", "password": "hemmeligt-kodeord"})
+        elif name != "none":
+            c.headers["X-Profile"] = {"a": a, "b": b, "k": k}[name]["id"]
+        return c
+
+    # (metode, sti, {rolle: forventet statuskode})
+    reads = [f"/api/projects/{pid}", "/api/projects", f"/api/projects/{pid}/mix.wav", f"/api/projects/{pid}/mix.mp3", f"/api/projects/{pid}/export.zip"]
+    for path in reads:
+        assert who("none").get(path).status_code == 401, path
+        for r in ("a", "b", "k", "admin"):
+            assert who(r).get(path).status_code in (200, 404, 409), (r, path)  # 404/409: intet mix endnu
+    # skrivning: kun ejer og admin
+    for r, ok in (("none", False), ("b", False), ("a", True), ("admin", True)):
+        code = who(r).patch(f"/api/projects/{pid}", json={"title": "x"}).status_code
+        assert (code == 200) == ok, (r, code)
+    # admin-endpoints afvises for alle uden admin
+    for path in ("/api/admin/health", "/api/admin/songs", "/api/admin/changelog"):
+        for r in ("none", "a", "k"):
+            assert who(r).get(path).status_code == 401, (r, path)
+    # karaokeprofil kan ikke oprette optagelser
+    assert who("k").post("/api/projects", json={"song_id": song["id"]}).status_code == 403
+
+
+def _mk(admin, media):
+    song = upload_song(admin, media / "Test Artist - Jeg elsker København.wav").json()
+    a = admin.post("/api/admin/profiles", json={"name": "Emma", "kind": "let"}).json()
+    b = admin.post("/api/admin/profiles", json={"name": "Ida"}).json()
+    return song, a, b
+
+
+def test_favs_recent_cover_gift_fork_versions_stems(admin, media):
+    import io, zipfile
+    song, a, b = _mk(admin, media)
+    ha, hb = {"X-Profile": a["id"]}, {"X-Profile": b["id"]}
+    assert a["kind"] == "let"
+    # favoritter og seneste
+    assert admin.post(f"/api/my/fav/{song['id']}", headers=ha).json()["favs"] == [song["id"]]
+    assert admin.get("/api/my/songs", headers=hb).json()["favs"] == []
+    cv = admin.get(f"/api/songs/{song['id']}/cover.svg")
+    assert cv.status_code == 200 and cv.headers["content-type"].startswith("image/svg") and "<svg" in cv.text and "gradient" not in cv.text
+    pid = admin.post("/api/projects", json={"song_id": song["id"]}, headers=ha).json()["id"]
+    assert admin.get("/api/my/songs", headers=ha).json()["recent"][0] == song["id"]
+    with open(media / "take.wav", "rb") as f:
+        assert admin.post(f"/api/projects/{pid}/takes", files={"file": ("take.wav", f)}, data={"pre_roll_ms": "100", "latency_ms": "100"}, headers=ha).status_code == 200
+    # effekt med ét tryk
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/preview", json={"preset": "robot"}, headers=ha).json())
+    assert j["status"] == "done", j
+    assert admin.get(f"/api/projects/{pid}/preview.wav?preset=robot", headers=hb).status_code == 200
+    assert admin.get(f"/api/projects/{pid}/preview.wav?preset=pop", headers=hb).status_code == 404
+    j = wait_job(admin, admin.post(f"/api/projects/{pid}/render", json={"preset": "tpain"}, headers=ha).json())
+    assert j["status"] == "done", j
+    # sanggave
+    g = admin.post(f"/api/projects/{pid}/gift", json={"to": b["id"], "note": "Tillykke"}, headers=ha).json()
+    assert g["gift"]["to"] == b["id"]
+    from starlette.testclient import TestClient
+    kid = TestClient(admin.app, base_url="http://testserver")
+    assert kid.post(f"/api/projects/{pid}/gift", json={"to": b["id"]}, headers={**H, **hb}).status_code == 403
+    # versioner
+    v = admin.post(f"/api/projects/{pid}/versions", json={"label": "første"}, headers=ha).json()["versions"]
+    assert v[0]["n"] == 1 and v[0]["app_version"]
+    assert admin.get(f"/api/projects/{pid}/versions/1.mp3", headers=hb).status_code == 200
+    admin.post(f"/api/projects/{pid}/render", json={"preset": "robot"}, headers=ha)
+    r = admin.post(f"/api/projects/{pid}/versions/1/restore", headers=ha).json()
+    assert r["preset"] == "tpain"
+    # kopi: original uændret
+    f = admin.post(f"/api/projects/{pid}/fork", headers=hb).json()
+    assert f["owner"] == b["id"] and f["forked_from"]["id"] == pid and f["status"] == "recorded" and len(f["takes"]) == 1
+    orig = admin.get(f"/api/projects/{pid}", headers=ha).json()
+    assert orig["owner"] == a["id"] and orig["gift"]["to"] == b["id"]
+    # stems i eksport
+    z = admin.get(f"/api/projects/{pid}/export.zip", headers=ha)
+    names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+    assert "Stems/Stemme (med effekt).wav" in names and "Stems/Musik.wav" in names
+    # slet profil med alle optagelser
+    assert admin.delete(f"/api/admin/profiles/{a['id']}").status_code == 409
+    d = admin.delete(f"/api/admin/profiles/{a['id']}?purge=1").json()
+    assert d["deleted_projects"] == 1
+    assert admin.get(f"/api/projects/{pid}", headers=hb).status_code == 404
+
+
+def test_kpi_backlog_about_lydtest_backupcheck(admin, cfg):
+    h = admin.get("/api/admin/health").json()
+    assert h["kpi"]["failed_renders"] == 0 and h["metube_url"] == cfg.metube_url
+    bl = admin.get("/api/admin/backlog").json()["items"]
+    assert any("multitrack" in x["title"].lower() for x in bl)
+    it = admin.post("/api/admin/backlog", json={"title": "Ny idé", "note": "til senere"}).json()
+    admin.patch(f"/api/admin/backlog/{it['id']}", json={"done": True})
+    md = admin.get("/api/admin/backlog.md")
+    assert "Åbne punkter" in md.text and "[x] Ny idé" in md.text and "attachment" in md.headers["content-disposition"]
+    admin.delete(f"/api/admin/backlog/{it['id']}")
+    assert admin.post("/api/admin/backlog", json={"title": " "}).status_code == 400
+    ab = admin.get("/api/about").json()
+    assert "Mikael" in ab["developer"] and ab["company"] == "SAEM"
+    lt = admin.get("/api/admin/lydtest").json()
+    assert len(lt["styles"]) == 9 and lt["checks"]
+    assert admin.put("/api/admin/lydtest/pop", json={"ok": True, "note": "fint"}).status_code == 200
+    assert admin.get("/api/admin/lydtest").json()["styles"][0]["ok"] is True
+    w = admin.get("/api/admin/lydtest/dakkedak.wav?inst=dakkebas,beatbox,trommer")
+    assert w.status_code == 200 and w.content[:4] == b"RIFF"
+    # backupkontrol
+    assert admin.post("/api/admin/backup/check").json()["ok"] is False  # ingen backup endnu
+    import tarfile
+    cfg.backups.mkdir(parents=True, exist_ok=True)
+    for d in ("state", "samples", "projects", "recordings"):
+        (cfg.data_dir / d).mkdir(parents=True, exist_ok=True)
+    with tarfile.open(cfg.backups / "music-studio-20260101-0300.tar.gz", "w:gz") as tf:
+        for d in ("state", "samples", "projects", "recordings"):
+            tf.add(cfg.data_dir / d, arcname=d)
+    assert admin.post("/api/admin/backup/check").json()["ok"] is True
+
+
+def test_draft_cleanup(cfg, media):
+    import dataclasses
+    from studio import extras, main
+    c2 = dataclasses.replace(cfg, draft_cleanup_days=7)
+    app = main.create_app(c2)
+    st = app.state.store
+    st.db["profiles"].append({"id": "p1", "name": "X", "color": "navy", "kind": "studio", "karaoke": False, "created": 0})
+    sid = next(iter(st.songs))
+    old = {"id": "old1", "owner": "p1", "song_id": sid, "title": "g", "created": 1, "updated": time.time() - 9 * 86400, "saved": False, "takes": [{"id": "t"}], "render": None}
+    keep = dict(old, id="keep1", saved=True)
+    new = dict(old, id="new1", updated=time.time())
+    for p in (old, keep, new):
+        st.projects[p["id"]] = p
+    assert extras.cleanup_drafts(st, c2) == 1
+    assert set(st.projects) >= {"keep1", "new1"} and "old1" not in st.projects

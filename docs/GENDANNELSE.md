@@ -2,6 +2,9 @@
 
 Backup tages hver nat kl. 03 som `DATA_DIR/backups/music-studio-ÅÅÅÅMMDD-TTMM.tar.gz`. De 7 nyeste beholdes. Med `BACKUP_REMOTE` sat kopieres de også til Jottacloud.
 
+## Hurtig kontrol i Admin
+Under Admin, Overblik: tryk Kontrollér seneste backup. Studiet åbner den nyeste fil, læser den hele igennem og tjekker, at mapperne state, samples, projects og recordings er med. Det beviser, at filen kan læses, ikke at en gendannelse er øvet. Gør derfor også testen herunder én gang.
+
 ## Test af gendannelse (gør det én gang, før du stoler på den)
 1. Hent en backupfil (fra `DATA_DIR/backups` eller Jottacloud).
 2. Pak den ud i en tom midlertidig mappe: `mkdir /tmp/restore-test && tar xzf music-studio-*.tar.gz -C /tmp/restore-test`

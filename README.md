@@ -74,6 +74,9 @@ Læg en musikvideo ind som en hvilken som helst sang. På optagesiden vælger ma
 ## Lav et beat
 På forsiden: Lav et beat. Vælg tempo, syng til klikket, og tryk Stop. Studiet finder tonearten ud fra stemmen og foreslår ni beats i samme toneart og tempo. På siden med forslag kan du slå instrumenter til og fra: trommer, flere trommer, synth-bas, elektrisk bas, elektrisk guitar, almindelig guitar, dakke dak-bas, beatbox og akkorder. Hør dem sammen med stemmen, og tryk Brug det her beat. Beatet bliver en sang, og stemme og musik kan ændres som sædvanligt.
 
+## Pad-studiet
+Siden Pads og loops (Studie og Let) er et lille samplerstudie i browseren: 16 pads i fire banker, optagelse og upload, otte mikrofoneffekter, sekvenser med op til 32 trin og otte mønstre, og en Perform-visning. Lyde ligger i et fælles bibliotek under `samples/pads/` og tages med i backup. De indbyggede trommelyde er CC0 (se `app/studio/kit/LICENSE-SAMPLES.md`), resten er syntetiseret i serveren. Karaoke-profilen har ikke adgang.
+
 ## Mapper, genre og søgning
 På sangvalget kan man søge, sortere (titel, kunstner, genre, nyeste) og filtrere på genre og mappe. Mapper laves og bruges kun af en admin (knappen Mapper ved en sang); profiler kan se og filtrere på dem. Genre og type (karaoke, original, cover, lyrics) sættes af en admin under Admin, Sange, eller med CSV. Knapperne Farve og Fuld skærm sidder i toppen.
 

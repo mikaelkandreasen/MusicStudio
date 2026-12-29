@@ -1,5 +1,20 @@
 # Ændringslog
 
+## 0.11.0 – 29. december 2026
+Pad-studiet: lav loops og beats med indbyggede lyde, egne optagelser og uploadede filer. Afprøvet med automatiske tests og i Chrome (optagelse med falsk mikrofon, sekvens, mix-ned, Let og Karaoke); Docker, rigtig mikrofon og lydkvalitet kan jeg ikke prøve eller lytte til her.
+
+Nyt
+- Siden Pads og loops (Studie, Let og admin; Karaoke-profilen kan kun synge). Tre faner: Sample, Sekvens og Perform.
+- Sample: 4 x 4 pads i banker A til D med bølgeform, optag med mikrofon (niveauprikker), hent en lydfil, otte mikrofoneffekter (vibrato, robot, rum, bit-lyd, ekko, op, ned, sav), volumen, tone og balance pr. pad, afspilning én gang, loop eller hold, og valgfrit følg tempoet.
+- Rediger lyd: beskær, vend, normalisér, tone ind og ud, effekter, fortryd og gem som ny lyd.
+- Sekvens: 16 eller 32 trin, otte mønstre, sving, tempo, optag mens du spiller, og en række af mønstre.
+- Perform: store pads, mønsterskift ved næste runde og tastatur (1234 qwer asdf zxcv, mellemrum starter).
+- Mix-ned i browseren: gem et loop i biblioteket, hent som wav eller hele rækken.
+- Fælles lydbibliotek for alle profiler: egne optagelser, filer og loops. Man kan kun fjerne sine egne, og admin kan gendanne slettede.
+- 55 indbyggede lyde: 16 CC0-trommelyde fra Karoryfer-samplene i Stargate Sample Pack (kit/LICENSE-SAMPLES.md) og resten syntetiseret i serveren (elektronisk, beatbox og toner).
+- Beats gemmes automatisk. Andres beats kan høres og kopieres.
+- Forsiden: Leg-profilens valg "Lav et beat" åbner nu pads. Studie får en flise.
+
 ## 0.10.1 – 18. december 2026
 - Fuld skærm er nu en lille ikonknap (cirka en tredjedel af de andre knapper) yderst til højre i toppen, og den er synlig for alle profiler og stile, også før en profil er valgt. Den har tekst til skærmlæsere og som tooltip.
 

@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, auth, beats, config, csvmeta, extras, keydetect, music, presets, render, songs
+from . import audio, auth, beats, config, csvmeta, extras, keydetect, music, pads, presets, render, songs
 from .jobs import Jobs
 from .store import DEFAULT_STYLE, PROFILE_COLORS, STYLES, Store, new_id, now, safe_filename
 
@@ -1262,6 +1262,7 @@ def create_app(cfg: config.Config | None = None) -> FastAPI:
         store=store, cfg=cfg, jobs=jobs, me_profile=me_profile, need_profile=need_profile, need_admin=need_admin, need_owner=need_owner,
         project_or_404=project_or_404, project_view=project_view, mix_path=mix_path, actor=actor, ip_of=ip_of,
     ))
+    pads.register(app, SimpleNamespace(store=store, cfg=cfg, need_profile=need_profile, need_admin=need_admin))
     extras.start_draft_cleanup(store, cfg)
 
     # ------------------------------------------------------------------ statiske filer

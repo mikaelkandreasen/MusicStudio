@@ -123,7 +123,7 @@ async function router() {
     // karaokeprofil: kun sangvalg og syng med
     const kind = S.profile && S.profile.kind;
     if (kind === "karaoke" && !/^\/(songs\/sing|sing\/[\w-]+|om|admin.*)?$/.test(path)) { location.hash = "#/songs/sing"; return; }
-    if (kind === "let" && !/^\/(home|songs\/record|record\/[\w-]+|beat|beat\/[\w-]+|mine\/play|project\/[\w-]+|album|om|admin.*)?$/.test(path)) { location.hash = "#/home"; return; }
+    if (kind === "let" && !/^\/(home|songs\/record|record\/[\w-]+|beat|beat\/[\w-]+|pads|pads\/[\w-]+|mine\/play|project\/[\w-]+|album|om|admin.*)?$/.test(path)) { location.hash = "#/home"; return; }
     for (const [re, fn] of routes) {
       const m = path.match(re);
       if (m) { await fn(...m.slice(1).map(decodeURIComponent)); $app.focus({ preventScroll: true }); return; }
@@ -137,7 +137,7 @@ window.addEventListener("hashchange", router);
 // Hold skærmen tændt, mens man optager, synger eller laver beats (touch-enheder slukker ellers skærmen)
 let wakeLock = null;
 async function keepAwake() {
-  const need = /^#\/(record|sing|beat|songs\/(record|sing)|projects?)/.test(location.hash) || /\/(record|sing|beat)/.test(location.hash);
+  const need = /^#\/(record|sing|beat|pads|songs\/(record|sing)|projects?)/.test(location.hash) || /\/(record|sing|beat)/.test(location.hash);
   try {
     if (need && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); }
     else if (!need && wakeLock) { await wakeLock.release(); wakeLock = null; }
@@ -171,14 +171,15 @@ route(/^\/home$/, async () => {
   const extra = h("div", { class: "stack", style: "margin-top:28px" });
   const tiles = kind === "let"
     ? [big("mic", "Optag", "Vælg en sang og syng.", "#/songs/record"),
-       big("beat", "Lav et beat", "Få musik til din stemme.", "#/beat"),
+       big("pad", "Lav et beat", "Tryk på pads og lav musik.", "#/pads"),
        big("note", "Mine sange", "Lyt til dem, du har lavet.", "#/mine/play")]
     : [tile("1", "Optag en sang", "Vælg en sang og syng. Bagefter vælger du en stemme.", "#/songs/record"),
        tile("2", "Auto-Tune", "Gør en optagelse til robot, popstjerne eller alien.", "#/mine/tune"),
        tile("3", "Syng med", "Syng med på sangen og se teksten. Uden optagelse.", "#/songs/sing"),
        tile("4", "Mine sange", "Lyt til det, du har lavet, og gem det.", "#/mine/play"),
        tile("5", "Lav et beat", "Syng først. Bagefter får du forslag til beats, der passer til din stemme.", "#/beat"),
-       tile("6", "Familiealbum", "Alle de gemte sange i familien, med store afspilningsknapper.", "#/album")];
+       tile("6", "Pads og loops", "Spil på pads, optag egne lyde, og byg beats og loops.", "#/pads"),
+       tile("7", "Familiealbum", "Alle de gemte sange i familien, med store afspilningsknapper.", "#/album")];
   setPage(h("p", { class: "eyebrow" }, "Hej " + S.profile.name), h("h1", { text: t({ leg: "Lad os lave musik", studio: "Skab dit eget lydbillede.", pro: "Lav noget, der er dit.", d: "Hvad vil du lave?" }) }), h("div", { class: "tiles" }, tiles), extra);
   homeExtras(extra);
 });
